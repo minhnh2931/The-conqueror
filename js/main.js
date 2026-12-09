@@ -16,7 +16,7 @@ function oddsBadge(atkTroops, defTroops) {
   const tone = pct >= 65 ? 'good' : pct >= 35 ? 'mid' : 'bad';
   return `<span class="odds-badge ${tone}" title="Tỉ lệ chiếm được nếu đánh tới cùng">${pct}%</span>`;
 }
-import { computeNextBotAction } from './ai.js';
+import { computeNextBotAction, BOT_LEVELS } from './ai.js';
 import { P2PNetwork } from './network.js';
 import { soundFX } from './sound.js';
 
@@ -137,8 +137,21 @@ document.getElementById('btn-start-solo').addEventListener('click', () => {
   const mapId = soloMapSelect.value || 'sky';
   setActiveMap(mapId);
   scene3d.rebuildMap();
-  startNewGame(configs);
+  startNewGame(withBotLevel(configs, document.getElementById('solo-bot-level').value));
 });
+
+// Apply the lobby's bot difficulty to every bot slot; remembered for next time
+function withBotLevel(configs, level) {
+  localStorage.setItem('skyrisk.botLevel', level);
+  return configs.map((c) => (c.isBot ? { ...c, botLevel: level } : c));
+}
+for (const id of ['solo-bot-level', 'host-bot-level']) {
+  const sel = document.getElementById(id);
+  sel.value = localStorage.getItem('skyrisk.botLevel') || 'normal';
+  sel.addEventListener('change', () => {
+    for (const other of ['solo-bot-level', 'host-bot-level']) document.getElementById(other).value = sel.value;
+  });
+}
 
 // ================== ONLINE HOST ==================
 function renderSlotsList(containerId, slots, canRemove) {
@@ -234,7 +247,7 @@ document.getElementById('btn-start-online').addEventListener('click', () => {
   const mapId = hostMapSelect.value || 'sky';
   setActiveMap(mapId);
   scene3d.rebuildMap();
-  startNewGame(hostSlots);
+  startNewGame(withBotLevel(hostSlots, document.getElementById('host-bot-level').value));
   net.broadcastState(gameState, null);
 });
 
@@ -754,7 +767,7 @@ function refreshUI() {
     row.innerHTML = `
       <div class="player-row-left">
         <span class="color-dot" style="background:${PLAYER_COLORS[p.colorIndex].hex}"></span>
-        <span class="player-row-name">${p.name}</span>
+        <span class="player-row-name">${p.name}</span>${p.isBot && BOT_LEVELS[p.botLevel] ? `<span class="bot-level-tag ${p.botLevel}">${BOT_LEVELS[p.botLevel]}</span>` : ''}
       </div>
       <span class="player-stats">🏝️${owned.length} ⚔️${totalTroops}</span>
     `;

@@ -23,20 +23,32 @@ const ROLL_ODDS = {
 };
 const chanceMemo = new Map();
 
-// Chance to conquer when attacking with max dice until the target falls or only 1 troop is left
+// Chance to conquer when attacking with max dice until the target falls or only 1 troop is left.
+// Filled bottom-up (no recursion) so huge stacks cannot overflow the call stack.
 export function conquestChance(atkTroops, defTroops) {
   if (defTroops <= 0) return 1;
   if (atkTroops <= 1) return 0;
-  const key = atkTroops * 1000 + defTroops;
+  const A = Math.min(atkTroops, 400);
+  const D = Math.min(defTroops, 400);
+  const key = A * 1000 + D;
   if (chanceMemo.has(key)) return chanceMemo.get(key);
-  const a = Math.min(3, atkTroops - 1);
-  const d = Math.min(2, defTroops);
-  const [win, split, lose] = ROLL_ODDS[`${a}${d}`];
-  const lost = Math.min(a, d); // troops removed in total by one roll
-  const p =
-    win * conquestChance(atkTroops, defTroops - lost) +
-    split * conquestChance(atkTroops - 1, defTroops - 1) +
-    lose * conquestChance(atkTroops - lost, defTroops);
+  const P = Array.from({ length: A + 1 }, () => new Float64Array(D + 1));
+  for (let a = 0; a <= A; a++) {
+    P[a][0] = 1;
+    for (let d = 1; d <= D; d++) {
+      if (a <= 1) continue; // stays 0
+      const ad = Math.min(3, a - 1);
+      const dd = Math.min(2, d);
+      const [win, split, lose] = ROLL_ODDS[`${ad}${dd}`];
+      const lost = Math.min(ad, dd);
+      P[a][d] =
+        win * P[a][Math.max(0, d - lost)] +
+        (split ? split * P[a - 1][d - 1] : 0) +
+        lose * P[Math.max(0, a - lost)][d];
+    }
+  }
+  const p = P[A][D];
+  if (chanceMemo.size > 5000) chanceMemo.clear();
   chanceMemo.set(key, p);
   return p;
 }
@@ -66,6 +78,7 @@ export function createInitialGameState(playerConfigs) {
     name: p.name,
     colorIndex: p.colorIndex ?? idx,
     isBot: !!p.isBot,
+    botLevel: p.isBot ? p.botLevel || 'normal' : null,
     peerId: p.peerId || null,
     cards: [],
     eliminated: false,

@@ -1286,3 +1286,16 @@ button {
 .odds-badge.good { background: rgba(34, 197, 94, 0.2); color: #86efac; border: 1px solid rgba(34, 197, 94, 0.5); }
 .odds-badge.mid { background: rgba(250, 204, 21, 0.16); color: #fde68a; border: 1px solid rgba(250, 204, 21, 0.45); }
 .odds-badge.bad { background: rgba(239, 68, 68, 0.18); color: #fca5a5; border: 1px solid rgba(239, 68, 68, 0.5); }
+
+/* Bot difficulty tag next to a bot's name in the players panel */
+.bot-level-tag {
+  margin-left: 6px;
+  padding: 1px 6px;
+  border-radius: 999px;
+  font-size: 10.5px;
+  font-weight: 700;
+  vertical-align: middle;
+}
+.bot-level-tag.easy { background: rgba(34, 197, 94, 0.18); color: #86efac; }
+.bot-level-tag.normal { background: rgba(148, 163, 184, 0.18); color: #cbd5e1; }
+.bot-level-tag.hard { background: rgba(239, 68, 68, 0.2); color: #fca5a5; }

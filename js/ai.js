@@ -1,5 +1,7 @@
-import { TERRITORIES } from './mapData.js';
-import { getTerritoryMeta, isValidCardSet, getConnectedOwnedTerritories } from './gameEngine.js';
+import { TERRITORIES, CONTINENTS } from './mapData.js';
+import { getTerritoryMeta, isValidCardSet, getConnectedOwnedTerritories, conquestChance } from './gameEngine.js';
+
+export const BOT_LEVELS = { easy: 'Dễ', normal: 'Vừa', hard: 'Khó' };
 
 function findValidCardIndices(cards) {
   if (cards.length < 3) return null;
@@ -21,6 +23,14 @@ function findValidCardIndices(cards) {
 export function computeNextBotAction(state, botIndex) {
   const bot = state.players[botIndex];
   if (!bot || bot.eliminated || state.currentPlayerIndex !== botIndex) return null;
+  const level = bot.botLevel || 'normal';
+  if (level === 'easy') return easyAction(state, botIndex);
+  if (level === 'hard') return hardAction(state, botIndex);
+  return normalAction(state, botIndex);
+}
+
+function normalAction(state, botIndex) {
+  const bot = state.players[botIndex];
 
   if (state.pendingConquest) {
     return {
@@ -133,6 +143,160 @@ export function computeNextBotAction(state, botIndex) {
     }
 
     return { type: 'END_PHASE' };
+  }
+
+  return null;
+}
+
+// ---------- Shared helpers ----------
+const ownedBy = (state, idx) => Object.keys(state.territories).filter((id) => state.territories[id].owner === idx);
+const enemyNeighbors = (state, id, idx) => getTerritoryMeta(id).neighbors.filter((n) => state.territories[n].owner !== idx);
+const pick = (arr) => arr[Math.floor(Math.random() * arr.length)];
+
+// ---------- Easy: scattered placement, timid and short attacks, rarely fortifies ----------
+function easyAction(state, botIndex) {
+  const bot = state.players[botIndex];
+  if (state.pendingConquest) return { type: 'CONFIRM_CONQUEST', amount: state.pendingConquest.minTroops };
+
+  if (state.phase === 'REINFORCE') {
+    const cardSet = findValidCardIndices(bot.cards);
+    if (cardSet && bot.cards.length >= 5) return { type: 'TRADE_CARDS', cardIndices: cardSet };
+    if (state.reinforcementsLeft > 0) {
+      const owned = ownedBy(state, botIndex);
+      const border = owned.filter((id) => enemyNeighbors(state, id, botIndex).length);
+      return { type: 'PLACE_TROOPS', territoryId: pick(border.length ? border : owned), amount: Math.ceil(state.reinforcementsLeft / 2) };
+    }
+    return { type: 'END_PHASE' };
+  }
+
+  if (state.phase === 'ATTACK') {
+    // Stops early: each extra attack after a conquest only happens half the time
+    if (state.conqueredThisTurn && Math.random() < 0.3) return { type: 'END_PHASE' };
+    const options = [];
+    for (const t of TERRITORIES) {
+      const from = state.territories[t.id];
+      if (from.owner !== botIndex || from.troops < 3) continue;
+      for (const nId of t.neighbors) {
+        const to = state.territories[nId];
+        if (to.owner !== botIndex && from.troops - to.troops >= 2) {
+          options.push({ type: 'ATTACK', fromId: t.id, toId: nId, diceCount: Math.min(2, from.troops - 1) });
+        }
+      }
+    }
+    return options.length ? pick(options) : { type: 'END_PHASE' };
+  }
+
+  return { type: 'END_PHASE' };
+}
+
+// ---------- Hard: plays for continents, weighs odds, guards borders ----------
+function continentPlan(state, botIndex) {
+  // Score each continent by how close the bot is to owning it and how cheap the rest is
+  let best = null;
+  for (const c of CONTINENTS) {
+    const ids = TERRITORIES.filter((t) => t.continent === c.id).map((t) => t.id);
+    const mine = ids.filter((id) => state.territories[id].owner === botIndex).length;
+    const enemyTroops = ids.reduce((s, id) => s + (state.territories[id].owner === botIndex ? 0 : state.territories[id].troops), 0);
+    if (mine === ids.length) continue;
+    const score = (c.bonus * (mine + 1)) / ids.length / (1 + enemyTroops * 0.15);
+    if (!best || score > best.score) best = { id: c.id, score };
+  }
+  return best?.id ?? null;
+}
+
+const continentOf = (id) => getTerritoryMeta(id).continent;
+
+function completesContinent(state, botIndex, toId) {
+  const cid = continentOf(toId);
+  return TERRITORIES.every((t) => t.continent !== cid || t.id === toId || state.territories[t.id].owner === botIndex);
+}
+
+function breaksEnemyContinent(state, toId) {
+  const owner = state.territories[toId].owner;
+  const cid = continentOf(toId);
+  return TERRITORIES.every((t) => t.continent !== cid || state.territories[t.id].owner === owner);
+}
+
+// Enemy troops pressing on a territory minus what sits there
+const threat = (state, id, idx) =>
+  enemyNeighbors(state, id, idx).reduce((s, n) => s + state.territories[n].troops, 0) - state.territories[id].troops;
+
+function hardAction(state, botIndex) {
+  const bot = state.players[botIndex];
+  const owned = ownedBy(state, botIndex);
+  const target = continentPlan(state, botIndex);
+
+  if (state.pendingConquest) {
+    const { fromId, minTroops, maxTroops } = state.pendingConquest;
+    // Leave nothing behind when the source no longer touches an enemy
+    const others = enemyNeighbors(state, fromId, botIndex).filter((n) => n !== state.pendingConquest.toId);
+    const amount = others.length ? Math.max(minTroops, Math.floor(maxTroops * 0.6)) : maxTroops;
+    return { type: 'CONFIRM_CONQUEST', amount };
+  }
+
+  if (state.phase === 'REINFORCE') {
+    const cardSet = findValidCardIndices(bot.cards);
+    if (cardSet) return { type: 'TRADE_CARDS', cardIndices: cardSet };
+    if (state.reinforcementsLeft > 0) {
+      let bestId = owned[0];
+      let bestScore = -Infinity;
+      for (const id of owned) {
+        const enemies = enemyNeighbors(state, id, botIndex);
+        if (!enemies.length) continue;
+        const cid = continentOf(id);
+        const heldCont = TERRITORIES.every((t) => t.continent !== cid || state.territories[t.id].owner === botIndex);
+        let score = threat(state, id, botIndex) * 0.4;
+        if (heldCont) score += 6 + threat(state, id, botIndex) * 0.6; // guard a continent already owned
+        if (enemies.some((n) => continentOf(n) === target)) score += 8; // springboard into the target continent
+        score += Math.max(...enemies.map((n) => (continentOf(n) === target ? 4 : 0) - state.territories[n].troops * 0.3));
+        if (score > bestScore) {
+          bestScore = score;
+          bestId = id;
+        }
+      }
+      return { type: 'PLACE_TROOPS', territoryId: bestId, amount: state.reinforcementsLeft };
+    }
+    return { type: 'END_PHASE' };
+  }
+
+  if (state.phase === 'ATTACK') {
+    let best = null;
+    for (const t of TERRITORIES) {
+      const from = state.territories[t.id];
+      if (from.owner !== botIndex || from.troops < 2) continue;
+      for (const nId of t.neighbors) {
+        const to = state.territories[nId];
+        if (to.owner === botIndex) continue;
+        const p = conquestChance(from.troops, to.troops);
+        let value = 1;
+        if (continentOf(nId) === target) value += 1.5;
+        if (completesContinent(state, botIndex, nId)) value += 3;
+        if (breaksEnemyContinent(state, nId)) value += 2;
+        if (ownedBy(state, to.owner).length === 1) value += 4; // knock a player out
+        const need = value >= 4 ? 0.45 : state.conqueredThisTurn ? 0.7 : 0.55;
+        if (p < need) continue;
+        const score = p * value;
+        if (!best || score > best.score) {
+          best = { score, action: { type: 'ATTACK', fromId: t.id, toId: nId, diceCount: Math.min(3, from.troops - 1) } };
+        }
+      }
+    }
+    return best ? best.action : { type: 'END_PHASE' };
+  }
+
+  if (state.phase === 'FORTIFY') {
+    // Move the biggest idle stack to the most threatened reachable border
+    let best = null;
+    for (const fromId of owned) {
+      const from = state.territories[fromId];
+      if (from.troops < 3 || enemyNeighbors(state, fromId, botIndex).length) continue;
+      for (const toId of getConnectedOwnedTerritories(state, fromId, botIndex)) {
+        if (!enemyNeighbors(state, toId, botIndex).length) continue;
+        const score = from.troops + threat(state, toId, botIndex);
+        if (!best || score > best.score) best = { score, action: { type: 'FORTIFY', fromId, toId, amount: from.troops - 1 } };
+      }
+    }
+    return best ? best.action : { type: 'END_PHASE' };
   }
 
   return null;

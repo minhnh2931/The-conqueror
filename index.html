@@ -61,6 +61,14 @@
           </select>
         </div>
         <div class="form-row">
+          <label>Độ khó Bot</label>
+          <select id="solo-bot-level">
+            <option value="easy">🙂 Dễ — đánh rụt rè, rải quân lung tung</option>
+            <option value="normal" selected>😐 Vừa — thấy yếu là đánh</option>
+            <option value="hard">😈 Khó — nhắm châu lục, tính tỉ lệ thắng, giữ biên</option>
+          </select>
+        </div>
+        <div class="form-row">
           <label>Tổng số phe (2 - 6)</label>
           <select id="solo-player-count">
             <option value="2">2 Phe</option>
@@ -90,6 +98,14 @@
               <option value="sky">🏝️ Quần Đảo Bay (5 Đại Lục · 30 vùng)</option>
               <option value="world">🌍 Bản Đồ Thế Giới — Risk Cổ Điển (6 Châu Lục · 39 vùng)</option>
               <option value="three_kingdoms">🐉 Tam Quốc Chí — Ngụy · Thục · Ngô (5 Đại Vùng · 39 vùng)</option>
+            </select>
+          </div>
+          <div class="form-row">
+            <label>Độ khó Bot</label>
+            <select id="host-bot-level">
+              <option value="easy">🙂 Dễ</option>
+              <option value="normal" selected>😐 Vừa</option>
+              <option value="hard">😈 Khó</option>
             </select>
           </div>
           <div class="form-row">
@@ -337,6 +353,12 @@
           <li><strong>Tấn công.</strong> Chọn vùng của mình có từ 2 quân, rồi chọn vùng địch kề bên. Bên công đổ tối đa 3 xúc xắc (luôn phải để lại 1 quân), bên thủ tối đa 2. So từng cặp từ cao xuống thấp: số lớn hơn thắng, <em>hoà thì bên thủ thắng</em>. Mỗi cặp thua mất 1 quân. Hạ hết quân thủ thì chiếm vùng và chuyển quân sang. Đánh bao nhiêu lần tuỳ ý. Ô phần trăm cạnh mỗi vùng địch là tỉ lệ chiếm được nếu cứ đánh tới cùng (xanh: dễ, vàng: ngang, đỏ: khó).</li>
           <li><strong>Điều quân.</strong> Một lần mỗi lượt, chuyển quân giữa hai vùng của mình nếu có đường đi qua các vùng của mình.</li>
         </ol>
+        <h4>Độ khó Bot</h4>
+        <ul class="help-list">
+          <li><strong>Dễ:</strong> rải quân lung tung, chỉ đánh khi hơn hẳn và hay dừng sớm. Hợp để làm quen.</li>
+          <li><strong>Vừa:</strong> dồn quân ra biên, thấy vùng yếu hơn là đánh.</li>
+          <li><strong>Khó:</strong> nhắm chiếm trọn châu lục, chỉ đánh khi tỉ lệ thắng cao, phá châu lục của đối thủ, dồn quân giữ biên.</li>
+        </ul>
         <h4>Vùng nào đánh được vùng nào?</h4>
         <ul class="help-list">
           <li>Hai vùng <strong>chung biên giới</strong> thì đánh nhau được.</li>
