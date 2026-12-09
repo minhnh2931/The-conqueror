@@ -24,6 +24,20 @@ Không mở `index.html` bằng cách bấm đúp (trình duyệt chặn tải m
 3. Vào **Settings → Pages → Source**, chọn nhánh `main` và thư mục `/ (root)`, bấm **Save**.
 4. Mở link `https://<ten-ban>.github.io/sky-risk-3d/`, chọn bản đồ, tạo phòng Online và bấm **Sao chép Link mời** gửi cho bạn bè!
 
+## Bản đồ địa lý thật (Thế Giới & Tam Quốc)
+Hai map **Thế Giới** và **Tam Quốc** là một bàn cờ liền trên biển. Bờ biển, biên giới, sông lấy từ dữ liệu thật **Natural Earth 1:50m** (miền công cộng).
+- Thế Giới (39 vùng): mỗi vùng là một nhóm nước thật; nước lớn chia theo tỉnh/bang thật (Nga thành Nga, Siberia, Yakutsk, Kamchatka; Canada thành 3 vùng; Hoa Kỳ thành Tây/Đông; Úc theo bang).
+- Tam Quốc (39 vùng): thủ phủ đặt theo toạ độ thật của các quận thời Tam Quốc. Ranh giới vùng chạy theo ranh giới tỉnh và men theo Hoàng Hà, Trường Giang. Đất thật xung quanh (Tây Tạng, Mông Cổ, Triều Tiên…) vẫn vẽ tiếp, tô màu tối, mép ngoài lượn tự nhiên.
+- Núi là các dải sống núi liền, uốn theo dãy núi thật (Himalaya, Andes, Tần Lĩnh, Thái Hành…), hạ thấp ở chỗ đóng quân.
+- Hai vùng chung biên giới thật thì đánh được nhau. Hai vùng cách một đoạn biển ngắn nối bằng **tuyến vượt biển** (bến gỗ hai bờ, thuyền ở giữa). Đường nối xuyên qua đất liền mà không chung biên giới đã bỏ.
+
+Dữ liệu dựng sẵn nằm trong `js/geoMaps.js`. Muốn dựng lại (ví dụ đổi cách chia vùng trong `tools/build_geo_maps.py`):
+```
+python -I tools/build_geo_maps.py <thư mục chứa countries-50m.json, ne_50m_admin_1_states_provinces.geojson, ne_50m_rivers_lake_centerlines.geojson> --preview <thư mục ảnh xem trước>
+```
+Cần Python với `numpy` và `Pillow`.
+
 ## Tài nguyên bên thứ ba (CC0)
 - **KayKit Adventurers Character Pack 1.0** — Kay Lousberg (www.kaylousberg.com), CC0: lính Knight/Barbarian có xương + hoạt ảnh (`assets/kaykit/characters/`).
+- **Natural Earth** (naturalearthdata.com, miền công cộng): bờ biển, biên giới, tỉnh, sông cho map Thế Giới và Tam Quốc (bản TopoJSON `world-atlas` của Mike Bostock, giấy phép ISC).
 - **KayKit Medieval Hexagon Pack 1.0** — Kay Lousberg, CC0: nhà, lâu đài, tháp, tường thành, núi, cây, đồ vật (`assets/kaykit/medieval/`).

@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
-import { CONTINENTS, TERRITORIES, GATE_BRIDGES, PLAYER_COLORS } from './mapData.js';
+import { CONTINENTS, TERRITORIES, GATE_BRIDGES, PLAYER_COLORS, MAPS, ACTIVE_MAP_ID } from './mapData.js';
 import { PixelVfxManager } from './pixelVfx.js';
 import { AnimatedUnitManager } from './animatedUnits.js';
 import { buildSpriteStackTemplate } from './spriteStack.js';
@@ -187,6 +187,110 @@ function polygonCentroid(poly) {
   return { x: sx / (poly.length || 1), z: sz / (poly.length || 1) };
 }
 
+// ---------- Bản đồ địa lý thật (đa giác phẳng [x0,z0,x1,z1,...] sinh bởi tools/build_geo_maps.py)
+const GEO_TOP = 0.76; // mặt đất, trùng mặt trên của đảo cũ (props / lính đứng ở 0.76–0.8)
+const GEO_SEA_Y = -0.45;
+
+function flatToV2(flat, ox, oz) {
+  const pts = [];
+  for (let i = 0; i < flat.length; i += 2) pts.push(new THREE.Vector2(flat[i] - ox, flat[i + 1] - oz));
+  return pts;
+}
+
+function geoShapes(shapes, ox = 0, oz = 0) {
+  return shapes.map((s) => {
+    const shape = new THREE.Shape(flatToV2(s.outer, ox, oz));
+    for (const h of s.holes) shape.holes.push(new THREE.Path(flatToV2(h, ox, oz)));
+    return shape;
+  });
+}
+
+function insidePoly(pts, x, z) {
+  let inside = false;
+  for (let i = 0, j = pts.length - 1; i < pts.length; j = i++) {
+    const a = pts[i], b = pts[j];
+    if ((a.y > z) !== (b.y > z) && x < ((b.x - a.x) * (z - a.y)) / (b.y - a.y) + a.x) inside = !inside;
+  }
+  return inside;
+}
+
+function distToPolyEdge(pts, x, z) {
+  let best = Infinity;
+  for (let i = 0, j = pts.length - 1; i < pts.length; j = i++) {
+    const ax = pts[j].x, az = pts[j].y, bx = pts[i].x, bz = pts[i].y;
+    const dx = bx - ax, dz = bz - az;
+    const t = Math.max(0, Math.min(1, ((x - ax) * dx + (z - az) * dz) / (dx * dx + dz * dz || 1)));
+    best = Math.min(best, Math.hypot(x - ax - t * dx, z - az - t * dz));
+  }
+  return best;
+}
+
+// Dải viền màu phe chạy sát mép trong của mọi vòng đa giác (đa giác lõm vẫn đúng, không co về tâm)
+function insetRibbonGeometry(rings, width) {
+  const verts = [];
+  for (const pts of rings) {
+    const n = pts.length;
+    if (n < 3) continue;
+    let area = 0;
+    for (let i = 0; i < n; i++) {
+      const a = pts[i], b = pts[(i + 1) % n];
+      area += a.x * b.y - b.x * a.y;
+    }
+    const sgn = area > 0 ? 1 : -1; // hướng pháp tuyến vào trong
+    const inner = pts.map((p, i) => {
+      const prev = pts[(i - 1 + n) % n], next = pts[(i + 1) % n];
+      let e1x = p.x - prev.x, e1z = p.y - prev.y, e2x = next.x - p.x, e2z = next.y - p.y;
+      const l1 = Math.hypot(e1x, e1z) || 1, l2 = Math.hypot(e2x, e2z) || 1;
+      e1x /= l1; e1z /= l1; e2x /= l2; e2z /= l2;
+      let nx = -(e1z + e2z) * sgn, nz = (e1x + e2x) * sgn;
+      const nl = Math.hypot(nx, nz) || 1;
+      nx /= nl; nz /= nl;
+      const cosHalf = Math.max(0.35, nx * -e1z * sgn + nz * e1x * sgn);
+      const w = Math.min(width / cosHalf, width * 2.2);
+      return { x: p.x + nx * w, z: p.y + nz * w };
+    });
+    for (let i = 0; i < n; i++) {
+      const j = (i + 1) % n;
+      const o1 = pts[i], o2 = pts[j], i1 = inner[i], i2 = inner[j];
+      verts.push(i1.x, 0, i1.z, o1.x, 0, o1.y, i2.x, 0, i2.z);
+      verts.push(o1.x, 0, o1.y, o2.x, 0, o2.y, i2.x, 0, i2.z);
+    }
+  }
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.Float32BufferAttribute(verts, 3));
+  geo.computeVertexNormals();
+  return geo;
+}
+
+// Dải phẳng chạy theo đường gấp khúc (sông)
+function stripGeometry(flat, width, y) {
+  const pts = [];
+  for (let i = 0; i < flat.length; i += 2) pts.push([flat[i], flat[i + 1]]);
+  const pos = [], idx = [];
+  pts.forEach(([x, z], i) => {
+    const [ax, az] = pts[Math.max(0, i - 1)], [bx, bz] = pts[Math.min(pts.length - 1, i + 1)];
+    let dx = bx - ax, dz = bz - az;
+    const l = Math.hypot(dx, dz) || 1;
+    const taper = Math.min(1, 0.35 + i / Math.max(1, pts.length - 1)); // thượng nguồn nhỏ, hạ nguồn to
+    const hw = (width * taper) / 2;
+    pos.push(x - (dz / l) * hw, y, z + (dx / l) * hw, x + (dz / l) * hw, y, z - (dx / l) * hw);
+    if (i > 0) {
+      const k = i * 2;
+      idx.push(k - 2, k - 1, k, k - 1, k + 1, k);
+    }
+  });
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  geo.setIndex(idx);
+  geo.computeVertexNormals();
+  return geo;
+}
+
+function hash01(k) {
+  const v = Math.sin(k * 12.9898 + 78.233) * 43758.5453;
+  return v - Math.floor(v);
+}
+
 export class IslandScene3D {
   constructor(container, labelsLayer, onTerritoryClick) {
     this.container = container;
@@ -305,6 +409,12 @@ export class IslandScene3D {
   }
 
   resetCameraOverview() {
+    if (this.geoMode) {
+      const L = this.overviewDist;
+      this.desiredTarget = new THREE.Vector3(0, 1, L * 0.06);
+      this.desiredCamPos = new THREE.Vector3(0, L * 0.8, L * 0.62);
+      return;
+    }
     this.desiredTarget = new THREE.Vector3(0, 1, 2);
     this.desiredCamPos = new THREE.Vector3(0, 68, 66);
   }
@@ -318,7 +428,7 @@ export class IslandScene3D {
   }
 
   // Spotlight hành động người chơi / Bot: chiếu cột sáng + tự động lia & zoom nhẹ nếu đang bật Chế Độ Theo Dõi
-  spotlightAction(territoryId, colorHex = 0xfef08a, zoomCloser = false) {
+  spotlightAction(territoryId, colorHex = 0xfef08a, zoomCloser = false, moveCamera = true) {
     const item = this.islandMeshes.get(territoryId);
     if (!item) return;
 
@@ -331,7 +441,7 @@ export class IslandScene3D {
     this.spotlightHalo.visible = true;
     this.spotlightTimer = 2.2;
 
-    if (this.battleFollowMode) {
+    if (this.battleFollowMode && moveCamera) {
       this.desiredTarget = new THREE.Vector3(item.centroid.x, item.baseY, item.centroid.z);
       if (zoomCloser) {
         const offset = this.camera.position.clone().sub(this.controls.target);
@@ -342,6 +452,29 @@ export class IslandScene3D {
         this.desiredCamPos = null;
       }
     }
+  }
+
+  // Follow-mode framing for a two-territory action (attack / fortify): aim at the midpoint and
+  // pull back far enough that both territories sit inside the free middle of the screen.
+  framePair(fromId, toId) {
+    if (!this.battleFollowMode) return;
+    const a = this.islandMeshes.get(fromId), b = this.islandMeshes.get(toId);
+    if (!a || !b) return;
+    const mid = new THREE.Vector3((a.centroid.x + b.centroid.x) / 2, a.baseY, (a.centroid.z + b.centroid.z) / 2);
+    const sep = Math.hypot(a.centroid.x - b.centroid.x, a.centroid.z - b.centroid.z);
+    const vfov = THREE.MathUtils.degToRad(this.camera.fov);
+    const hfov = 2 * Math.atan(Math.tan(vfov / 2) * this.camera.aspect);
+    // both seats plus their surroundings should span ~45% of the width (side panels cover the rest)
+    const need = (sep + 10) / (2 * Math.tan(hfov / 2) * 0.45);
+    const minD = this.overviewDist ? this.overviewDist * 0.34 : 36;
+    const maxD = this.overviewDist ? this.overviewDist * 0.95 : 95;
+    const dist = THREE.MathUtils.clamp(need, minD, maxD);
+    const off = this.camera.position.clone().sub(this.controls.target);
+    const az = Math.atan2(off.x, off.z);
+    const elev = THREE.MathUtils.degToRad(52);
+    this.desiredTarget = mid;
+    this.desiredCamPos = mid.clone().add(new THREE.Vector3(
+      Math.sin(az) * Math.cos(elev) * dist, Math.sin(elev) * dist, Math.cos(az) * Math.cos(elev) * dist));
   }
 
   // Dựng lại toàn bộ bản đồ 3D khi người chơi đổi Map (Quần Đảo Bay / Thế Giới / Tam Quốc)
@@ -386,7 +519,7 @@ export class IslandScene3D {
   _initLights() {
     this.scene.add(new THREE.HemisphereLight(0xe0f2fe, 0x94a3b8, 1.15));
 
-    const sun = new THREE.DirectionalLight(0xfffbeb, 1.75);
+    const sun = (this.sun = new THREE.DirectionalLight(0xfffbeb, 1.75));
     sun.position.set(35, 58, 30);
     sun.castShadow = true;
     sun.shadow.mapSize.width = 2048;
@@ -444,6 +577,10 @@ export class IslandScene3D {
   }
 
   _buildContinentsAndTerritories() {
+    const geo = MAPS[ACTIVE_MAP_ID]?.geo;
+    this._applyBoardMode(geo);
+    this.ferryBoats = [];
+    if (geo) return this._buildGeoBoard(geo);
     CONTINENTS.forEach((cont) => {
       const contPoly = buildContinentPolygon(cont);
       const contCenter = polygonCentroid(contPoly);
@@ -590,6 +727,374 @@ export class IslandScene3D {
     });
   }
 
+  // Chuyển chế độ: đảo bay (map gốc) ↔ bàn cờ liền trên biển thật (map địa lý)
+  _applyBoardMode(geo) {
+    this.geoMode = !!geo;
+    const [x0, x1, z0, z1] = geo ? geo.bounds : [-58, 58, -52, 52];
+    this.panBounds = { x0, x1, z0, z1 };
+    const span = Math.max(x1 - x0, z1 - z0);
+    this.boardSpan = geo ? span : null;
+    // khoảng lùi camera để thấy trọn bàn cờ (bản đồ ngang 2:1 hay vuông đều vừa khung)
+    this.overviewDist = geo ? Math.max((x1 - x0) * 0.9, (z1 - z0) * 1.22) : null;
+    this.seaMesh.position.y = geo ? GEO_SEA_Y : -8.5;
+    this.seaAmp = geo ? 0.05 : 0.35;
+    this.seaMesh.material.color.setHex(geo ? 0x2b8fd6 : 0x0ea5e9);
+    const seaSize = geo ? (span * 3.2) / 280 : 1;
+    this.seaMesh.scale.set(seaSize, 1, seaSize);
+    for (const c of this.clouds) c.visible = !geo;
+    this.scene.fog.density = geo ? 0.0014 : 0.0038;
+    this.controls.maxDistance = geo ? this.overviewDist * 1.35 : 135;
+    this.camera.far = geo ? span * 3 : 340;
+    this.camera.updateProjectionMatrix();
+    if (this.sun) {
+      const d = geo ? span * 0.6 : 52;
+      const sc = this.sun.shadow.camera;
+      sc.left = -d; sc.right = d; sc.top = d; sc.bottom = -d;
+      sc.near = geo ? 1 : 10;
+      sc.far = geo ? span * 2.2 : 160;
+      sc.updateProjectionMatrix();
+      const size = geo ? 4096 : 2048;
+      if (this.sun.shadow.mapSize.x !== size) {
+        this.sun.shadow.mapSize.set(size, size);
+        if (this.sun.shadow.map) {
+          this.sun.shadow.map.dispose();
+          this.sun.shadow.map = null;
+        }
+      }
+    }
+  }
+
+  // Bàn cờ địa lý thật: đất liền là các vùng ghép khít theo biên giới thật, nằm trên mặt biển
+  _buildGeoBoard(geo) {
+    const board = new THREE.Group();
+    this.scene.add(board);
+    this.continentGroups.set('__geo_board', board);
+    this.geoLandRings = [];
+
+    // Thềm nước nông quanh bờ
+    const shelf = new THREE.Mesh(
+      new THREE.ShapeGeometry(geoShapes(geo.shelf), 1),
+      new THREE.MeshStandardMaterial({ color: 0x7fd3ee, roughness: 0.4, transparent: true, opacity: 0.55, side: THREE.DoubleSide, depthWrite: false })
+    );
+    shelf.geometry.rotateX(Math.PI / 2);
+    shelf.position.y = GEO_SEA_Y + 0.12;
+    board.add(shelf);
+
+    // Đất ngoài cuộc (không thuộc vùng nào: Tây Tạng, Mông Cổ, Triều Tiên...)
+    if (geo.neutral.length) {
+      const g = new THREE.ExtrudeGeometry(geoShapes(geo.neutral), { depth: 1.5, bevelEnabled: false });
+      g.rotateX(Math.PI / 2);
+      const m = new THREE.Mesh(g, new THREE.MeshStandardMaterial({ color: 0x6b675c, roughness: 1, flatShading: true }));
+      m.position.y = GEO_TOP - 0.16;
+      m.receiveShadow = true;
+      board.add(m);
+      for (const s of geo.neutral) this.geoLandRings.push(flatToV2(s.outer, 0, 0));
+    }
+
+    const contById = new Map(CONTINENTS.map((c) => [c.id, c]));
+    const parchment = new THREE.Color(0xf3ead2);
+    TERRITORIES.forEach((t, index) => {
+      const g = geo.territories[t.id];
+      if (!g) return;
+      const cont = contById.get(t.continent);
+      const [px, pz] = g.pos;
+      const group = new THREE.Group();
+      group.position.set(px, cont.y, pz);
+
+      const shapes = geoShapes(g.shapes, px, pz);
+      const rings = g.shapes.map((s) => flatToV2(s.outer, px, pz));
+      for (const s of g.shapes) this.geoLandRings.push(flatToV2(s.outer, 0, 0));
+      const localPts = rings[g.main] || rings[0];
+
+      // Màu đất theo châu lục (như bàn cờ Risk), mỗi vùng lệch sáng/tối một chút để dễ phân biệt
+      const color = new THREE.Color(cont.color).lerp(parchment, 0.42).offsetHSL(0, -0.05, ((index % 3) - 1) * 0.035);
+      const topGeo = new THREE.ExtrudeGeometry(shapes, { depth: 1.7, bevelEnabled: false });
+      topGeo.rotateX(Math.PI / 2);
+      const topMesh = new THREE.Mesh(topGeo, new THREE.MeshStandardMaterial({ color, roughness: 0.85, flatShading: true }));
+      topMesh.position.y = GEO_TOP;
+      topMesh.castShadow = true;
+      topMesh.receiveShadow = true;
+      topMesh.userData.territoryId = t.id;
+      group.add(topMesh);
+
+      const borderMesh = new THREE.Mesh(
+        insetRibbonGeometry(rings, 0.3),
+        new THREE.MeshBasicMaterial({ color: 0x94a3b8, side: THREE.DoubleSide, transparent: true, opacity: 0.9 })
+      );
+      borderMesh.position.y = GEO_TOP + 0.02;
+      group.add(borderMesh);
+
+      const propsGroup = new THREE.Group();
+      group.add(propsGroup);
+      const troopsGroup = new THREE.Group();
+      troopsGroup.position.y = 0.8;
+      // vùng hẹp (Anh, Nhật, Xích Bích...) thu nhỏ đồn trú để không tràn ra biển / sang vùng bên
+      troopsGroup.scale.setScalar(Math.max(0.55, Math.min(1, (g.room || 2.2) / 2.2)));
+      group.add(troopsGroup);
+
+      const hitGeo = new THREE.ExtrudeGeometry(shapes, { depth: 2.0, bevelEnabled: false });
+      hitGeo.rotateX(Math.PI / 2);
+      const hitMesh = new THREE.Mesh(hitGeo, new THREE.MeshBasicMaterial({ visible: false }));
+      hitMesh.position.y = GEO_TOP + 1.0;
+      hitMesh.userData.territoryId = t.id;
+      group.add(hitMesh);
+      this.scene.add(group);
+
+      const labelEl = document.createElement('div');
+      labelEl.className = 'island-label';
+      labelEl.innerHTML = `
+          <div class="island-troop-badge">1</div>
+          <div class="island-label-name hidden">${t.name}</div>
+        `;
+      this.labelsLayer.appendChild(labelEl);
+
+      this.islandMeshes.set(t.id, {
+        data: t,
+        group,
+        centroid: { x: px, z: pz },
+        localPts,
+        hitMesh,
+        topMesh,
+        baseColor: color.getHex(),
+        borderMesh,
+        propsGroup,
+        troopsGroup,
+        labelEl,
+        troopBadgeEl: labelEl.querySelector('.island-troop-badge'),
+        nameEl: labelEl.querySelector('.island-label-name'),
+        baseY: cont.y,
+      });
+    });
+
+    // Sông thật (Natural Earth) — props tránh đặt đè lên sông
+    const riverMat = new THREE.MeshStandardMaterial({ color: 0x3aa0e6, roughness: 0.3, metalness: 0.1, polygonOffset: true, polygonOffsetFactor: -2 });
+    const riverW = ACTIVE_MAP_ID === 'three_kingdoms' ? 0.55 : 0.4;
+    this.terrainFx.riverSamples = this.terrainFx.riverSamples || [];
+    for (const line of geo.rivers) {
+      board.add(new THREE.Mesh(stripGeometry(line, riverW, GEO_TOP + 0.025), riverMat));
+      for (let i = 0; i < line.length; i += 2) this.terrainFx.riverSamples.push({ x: line[i], z: line[i + 1] });
+    }
+
+    // Dãy núi thật (Himalaya, Andes, Tần Lĩnh...) — chừa chỗ cho lính ở tâm vùng
+    this._buildGeoMountains(geo, board);
+
+    // Props + cỏ / đồi sau khi biết chỗ sông, núi
+    for (const item of this.islandMeshes.values()) {
+      this._addBiomeProps(item.propsGroup, item.data, item.localPts);
+      this.terrainFx.decorateTerritory(item, item.data.biome, this.propSpots.get(item.data.id));
+    }
+  }
+
+  // Mountain ranges as long, curved ridge meshes following the real range lines.
+  // geo.mountains holds points sampled along each range; consecutive close points form one chain.
+  _buildGeoMountains(geo, board) {
+    const spacing = ACTIVE_MAP_ID === 'three_kingdoms' ? 2.8 : 3.2;
+    const chains = [];
+    let cur = null;
+    for (const [x, z] of geo.mountains) {
+      const last = cur?.[cur.length - 1];
+      if (last && Math.hypot(x - last.x, z - last.z) <= spacing * 1.5) cur.push(new THREE.Vector3(x, 0, z));
+      else chains.push((cur = [new THREE.Vector3(x, 0, z)]));
+    }
+    const seats = TERRITORIES.map((t) => [t.pos[0], t.pos[2]]);
+    const seatGap = (x, z) => {
+      let d = Infinity;
+      for (const [sx, sz] of seats) d = Math.min(d, Math.hypot(x - sx, z - sz));
+      const t = Math.min(1, Math.max(0, (d - 2.4) / 1.6));
+      return t * t * (3 - 2 * t);
+    };
+    const rock = new THREE.Color(0xa8946f), rockDark = new THREE.Color(0x857257);
+    const snow = new THREE.Color(0xf4f7fb), foot = new THREE.Color(0xb9ab86);
+    const mat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.95, flatShading: true, side: THREE.DoubleSide });
+    const baseY = GEO_TOP - 0.05;
+
+    chains.forEach((pts, ci) => {
+      if (pts.length === 1) {
+        // lone massif: short ridge in a random direction
+        const a = hash01(ci * 5.3) * Math.PI;
+        const p = pts[0];
+        pts = [p.clone().add(new THREE.Vector3(Math.cos(a) * 1.4, 0, Math.sin(a) * 1.4)), p.clone().sub(new THREE.Vector3(Math.cos(a) * 1.4, 0, Math.sin(a) * 1.4))];
+      }
+      // extend both ends a little so the ridge tapers past the first/last sample
+      const e0 = pts[0].clone().sub(pts[1]).setLength(1.2).add(pts[0]);
+      const n = pts.length;
+      const e1 = pts[n - 1].clone().sub(pts[n - 2]).setLength(1.2).add(pts[n - 1]);
+      const curve = new THREE.CatmullRomCurve3([e0, ...pts, e1], false, 'centripetal');
+      const len = curve.getLength();
+      const steps = Math.max(6, Math.round(len / 0.45));
+      const pos = [], col = [];
+      let prev = null;
+      for (let i = 0; i <= steps; i++) {
+        const u = i / steps;
+        const c = curve.getPointAt(u);
+        const tan = curve.getTangentAt(u);
+        const nx = -tan.z, nz = tan.x;
+        const taper = Math.pow(Math.sin(Math.PI * u), 0.45);
+        const d = u * len;
+        // irregular crest: two slow waves + per-sample jitter, so peaks and saddles are uneven
+        const wave = 0.62 + 0.22 * Math.sin(d * 0.42 + ci * 1.7) + 0.16 * Math.sin(d * 1.13 + ci * 3.1);
+        const h = 1.55 * taper * (wave + (hash01(ci * 31 + i) - 0.5) * 0.22) * seatGap(c.x, c.z);
+        const w = (0.9 + h * 0.85) * (0.85 + 0.3 * hash01(ci * 13 + i * 0.5));
+        const skew = (hash01(ci * 17 + i) - 0.5) * 0.45 * w;
+        const prof = [[-w, 0], [-0.62 * w, 0.28], [-0.3 * w + skew * 0.3, 0.7], [skew, 1], [0.32 * w + skew * 0.3, 0.66], [0.6 * w, 0.26], [w, 0]];
+        const sec = prof.map(([o, f], k) => {
+          const y = baseY + h * f;
+          let color;
+          if (f === 0) color = foot;
+          else if (h * f > 1.05) color = snow;
+          else color = (k < 3 ? rock : rockDark).clone().lerp(foot, f < 0.3 ? 0.5 : 0);
+          return { x: c.x + nx * o, y, z: c.z + nz * o, color };
+        });
+        if (prev) {
+          for (let k = 0; k < sec.length - 1; k++) {
+            const a = prev[k], b = prev[k + 1], cc = sec[k], d = sec[k + 1];
+            for (const v of [a, cc, b, b, cc, d]) {
+              pos.push(v.x, v.y, v.z);
+              col.push(v.color.r, v.color.g, v.color.b);
+            }
+          }
+        }
+        prev = sec;
+        if (i % 2 === 0 && h > 0.3) this.terrainFx.riverSamples.push({ x: c.x, z: c.z }, { x: c.x + nx * w * 0.7, z: c.z + nz * w * 0.7 }, { x: c.x - nx * w * 0.7, z: c.z - nz * w * 0.7 });
+      }
+      const g = new THREE.BufferGeometry();
+      g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+      g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
+      g.computeVertexNormals();
+      const mesh = new THREE.Mesh(g, mat);
+      mesh.castShadow = true;
+      mesh.receiveShadow = true;
+      board.add(mesh);
+    });
+  }
+
+  _geoIsLand(x, z) {
+    return (this.geoLandRings || []).some((r) => insidePoly(r, x, z));
+  }
+
+  // Đường biển / đường hành quân nét đứt cho hai vùng nối nhau nhưng không chung biên giới
+  _buildSeaLanes() {
+    const geo = MAPS[ACTIVE_MAP_ID].geo;
+    const board = this.continentGroups.get('__geo_board');
+    const land = new Set(geo.landAdjacency.map((p) => [...p].sort().join("|")));
+    const width = this.panBounds.x1 - this.panBounds.x0;
+    const seaMat = new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.85 });
+    const roadMat = new THREE.MeshBasicMaterial({ color: 0x7c5a2b, transparent: true, opacity: 0.85 });
+    const dashGeo = new THREE.BoxGeometry(0.75, 0.05, 0.22);
+    const dotGeo = new THREE.CylinderGeometry(0.16, 0.16, 0.05, 10);
+    const wood = new THREE.MeshLambertMaterial({ color: 0x8a5a2b });
+    const sailMat = new THREE.MeshLambertMaterial({ color: 0xfff6e0, side: THREE.DoubleSide });
+    const flagMat = new THREE.MeshBasicMaterial({ color: 0xd63b2f, side: THREE.DoubleSide });
+    this.ferryBoats = [];
+    this.geoLinkKinds = new Map();
+    const inView = (x) => x >= this.panBounds.x0 - 4 && x <= this.panBounds.x1 + 4;
+
+    // Wooden jetty on the coast, pointing out to sea along `yaw`.
+    const addPier = (x, z, yaw) => {
+      const pier = new THREE.Group();
+      const deck = new THREE.Mesh(new THREE.BoxGeometry(1.5, 0.12, 0.5), wood);
+      deck.position.set(0.55, GEO_TOP - 0.1, 0);
+      pier.add(deck);
+      for (const px of [0.15, 1.2]) for (const pz of [-0.2, 0.2]) {
+        const post = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.06, 1.3, 6), wood);
+        post.position.set(px, GEO_TOP - 0.55, pz);
+        pier.add(post);
+      }
+      const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.04, 0.04, 1.1, 6), wood);
+      pole.position.set(1.2, GEO_TOP + 0.45, 0.2);
+      const flag = new THREE.Mesh(new THREE.PlaneGeometry(0.45, 0.28), flagMat);
+      flag.position.set(1.42, GEO_TOP + 0.86, 0.2);
+      pier.add(pole, flag);
+      pier.position.set(x, 0, z);
+      pier.rotation.y = yaw;
+      board.add(pier);
+    };
+
+    // Small sailing boat; bobs on the waves in update().
+    const addBoat = (x, z, yaw) => {
+      const boat = new THREE.Group();
+      const hull = new THREE.Mesh(new THREE.CylinderGeometry(0.42, 0.25, 0.35, 4, 1), wood);
+      hull.scale.set(2.2, 1, 0.75);
+      boat.add(hull);
+      const mast = new THREE.Mesh(new THREE.CylinderGeometry(0.04, 0.04, 1.5, 6), wood);
+      mast.position.y = 0.85;
+      const sailGeo = new THREE.BufferGeometry();
+      sailGeo.setAttribute('position', new THREE.Float32BufferAttribute([0.05, 0.25, 0, 0.05, 1.55, 0, 0.85, 0.3, 0], 3));
+      sailGeo.computeVertexNormals();
+      const sail = new THREE.Mesh(sailGeo, sailMat);
+      boat.add(mast, sail);
+      boat.position.set(x, GEO_SEA_Y + 0.2, z);
+      boat.rotation.y = yaw;
+      boat.scale.setScalar(1.7);
+      boat.userData.baseY = GEO_SEA_Y + 0.2;
+      boat.userData.phase = hash01(x * 13.1 + z * 7.7) * 6.28;
+      board.add(boat);
+      this.ferryBoats.push(boat);
+    };
+
+    // Sea crossing: piers where the route leaves/reaches land, dotted wake, boat in the middle.
+    // Route fully over land (no sea): brown dashed road as before.
+    const drawLine = (ax, az, bx, bz, skipA, skipB, linkKey) => {
+      const len = Math.hypot(bx - ax, bz - az);
+      const yaw = -Math.atan2(bz - az, bx - ax);
+      const samples = [];
+      for (let d = skipA; d <= len - skipB; d += 0.5) {
+        const x = ax + ((bx - ax) * d) / len, z = az + ((bz - az) * d) / len;
+        samples.push({ d, x, z, land: this._geoIsLand(x, z) });
+      }
+      const firstSea = samples.findIndex((s) => !s.land);
+      if (linkKey) this.geoLinkKinds.set(linkKey, firstSea < 0 ? 'land' : 'sea');
+      if (firstSea < 0) {
+        for (let i = 0; i < samples.length; i += 3) {
+          const s = samples[i];
+          if (!inView(s.x)) continue;
+          const dash = new THREE.Mesh(dashGeo, roadMat);
+          dash.position.set(s.x, GEO_TOP + 0.06, s.z);
+          dash.rotation.y = yaw;
+          board.add(dash);
+        }
+        return;
+      }
+      let lastSea = samples.length - 1;
+      while (lastSea > firstSea && samples[lastSea].land) lastSea--;
+      const reachesB = lastSea < samples.length - 1;
+      const sea = samples.slice(firstSea, lastSea + 1);
+      const ux = (bx - ax) / len, uz = (bz - az) / len;
+      if (firstSea > 0 && inView(sea[0].x)) addPier(sea[0].x - ux * 0.6, sea[0].z - uz * 0.6, yaw);
+      const end = sea[sea.length - 1];
+      if (reachesB && inView(end.x)) addPier(end.x + ux * 0.6, end.z + uz * 0.6, yaw + Math.PI);
+      for (let i = 2; i < sea.length - 1; i += 2) {
+        const s = sea[i];
+        if (!inView(s.x) || s.land) continue;
+        const dot = new THREE.Mesh(dotGeo, seaMat);
+        dot.position.set(s.x, GEO_SEA_Y + 0.16, s.z);
+        board.add(dot);
+      }
+      const mid = sea[Math.floor(sea.length / 2)];
+      if (mid && inView(mid.x)) addBoat(mid.x, mid.z, yaw);
+    };
+    const seen = new Set();
+    for (const t of TERRITORIES) {
+      for (const nId of t.neighbors) {
+        const key = [t.id, nId].sort().join('|');
+        if (seen.has(key) || land.has(key)) continue;
+        seen.add(key);
+        const n = TERRITORIES.find((x) => x.id === nId);
+        if (!n) continue;
+        const [ax, , az] = t.pos;
+        const [bx, , bz] = n.pos;
+        if (Math.abs(bx - ax) > width / 2) {
+          // nối vòng qua mép bản đồ (Alaska – Siberia)
+          const shift = bx > ax ? -width - 8 : width + 8;
+          drawLine(ax, az, bx + shift, bz, 2.8, 0, key);
+          drawLine(bx, bz, ax - shift, az, 2.8, 0);
+        } else {
+          drawLine(ax, az, bx, bz, 2.8, 2.8, key);
+        }
+      }
+    }
+  }
+
   _buildContinentUnderside(poly, cx, cz, depth) {
     const n = poly.length;
     const verts = [];
@@ -641,6 +1146,7 @@ export class IslandScene3D {
 
   // Chỉ dựng 7 cầu Cửa Ngõ lớn nối giữa 5 đại lục, có đặt cổng gate.glb ngay giữa cầu!
   _buildGateBridges() {
+    if (this.geoMode) return this._buildSeaLanes();
     for (const [aId, bId] of GATE_BRIDGES) {
       const itemA = this.islandMeshes.get(aId);
       const itemB = this.islandMeshes.get(bId);
@@ -834,6 +1340,7 @@ export class IslandScene3D {
         for (const sc of [0.62, 0.5, 0.72, 0.4]) {
           const x = pt.x * sc, z = pt.y * sc;
           if (Math.hypot(x, z) * 1.0 > Math.hypot(pt.x, pt.y) - rad * 0.6) continue; // không tràn mép
+          if (this.geoMode && (!insidePoly(localPts, x, z) || distToPolyEdge(localPts, x, z) < rad + 0.35)) continue;
           if (!taken.every((o) => Math.hypot(x - o.x, z - o.z) > o.r + rad)) continue;
           if (this.terrainFx.isBlocked(ox + x, oz + z, rad)) continue;
           return [x, z];
@@ -1409,8 +1916,9 @@ export class IslandScene3D {
         move.normalize().multiplyScalar(panStep);
         this.controls.target.add(move);
         this.camera.position.add(move);
-        this.controls.target.x = THREE.MathUtils.clamp(this.controls.target.x, -58, 58);
-        this.controls.target.z = THREE.MathUtils.clamp(this.controls.target.z, -52, 52);
+        const pb = this.panBounds || { x0: -58, x1: 58, z0: -52, z1: 52 };
+        this.controls.target.x = THREE.MathUtils.clamp(this.controls.target.x, pb.x0, pb.x1);
+        this.controls.target.z = THREE.MathUtils.clamp(this.controls.target.z, pb.z0, pb.z1);
       }
     }
 
@@ -1447,9 +1955,14 @@ export class IslandScene3D {
     for (let i = 0; i < seaPos.count; i++) {
       const bx = this.seaBasePositions[i * 3];
       const bz = this.seaBasePositions[i * 3 + 2];
-      seaPos.setY(i, Math.sin(bx * 0.1 + elapsed * 1.3) * 0.35 + Math.cos(bz * 0.1 + elapsed) * 0.35);
+      const amp = this.seaAmp ?? 0.35;
+      seaPos.setY(i, Math.sin(bx * 0.1 + elapsed * 1.3) * amp + Math.cos(bz * 0.1 + elapsed) * amp);
     }
     seaPos.needsUpdate = true;
+    for (const b of this.ferryBoats || []) {
+      b.position.y = b.userData.baseY + Math.sin(elapsed * 1.6 + b.userData.phase) * 0.08;
+      b.rotation.z = Math.sin(elapsed * 1.2 + b.userData.phase) * 0.06;
+    }
 
     for (const c of this.clouds) {
       c.position.x += c.userData.speed * dt;
@@ -1480,7 +1993,15 @@ export class IslandScene3D {
         }
       }
 
-      item.group.position.y = item.baseY + clashLift + (isSelected ? 0.35 : isHovered ? 0.18 : 0);
+      if (this.geoMode) {
+        // Bàn cờ liền: không nhấc vùng lên (sông, núi, đường nằm trên mặt đất chung) — chỉ sáng màu
+        item.group.position.y = item.baseY;
+        if (clashLeft <= 0) {
+          item.topMesh.material.emissive.setHex(isSelected ? 0x5a4a10 : isHovered ? 0x2a2410 : isHighlighted ? 0x3a1a10 : item.baseEmissive ?? 0x000000);
+        }
+      } else {
+        item.group.position.y = item.baseY + clashLift + (isSelected ? 0.35 : isHovered ? 0.18 : 0);
+      }
       item.borderMesh.material.opacity = isSelected || isHighlighted || clashLeft > 0 ? 1.0 : 0.78;
 
       // Hiện tên gọn gàng: chỉ khi hover, đang chọn, là mục tiêu, zoom rất gần, hoặc bật nút Hiện Tên

@@ -294,12 +294,37 @@ export class TerrainFx {
     this.scrollTex = [];
     this.riverSamples = [];
     this.bridgeSpots = [];
+    this._sampleIndexLen = -1;
   }
 
   /** Điểm (toạ độ thế giới) có nằm sát sông / cầu không — để nhà cửa, đồi, cỏ không đè lên. */
   isBlocked(x, z, radius = 0) {
     for (const b of this.bridgeSpots || []) if (Math.hypot(x - b.x, z - b.z) < 1.3 + radius) return true;
-    for (const p of this.riverSamples || []) if (Math.hypot(x - p.x, z - p.z) < 0.75 + radius) return true;
+    const samples = this.riverSamples || [];
+    if (samples.length < 200) {
+      for (const p of samples) if (Math.hypot(x - p.x, z - p.z) < 0.75 + radius) return true;
+      return false;
+    }
+    // Map địa lý có hàng nghìn điểm sông/núi → tra theo lưới 2×2 thay vì quét hết
+    if (this._sampleIndexLen !== samples.length) {
+      this._sampleIndex = new Map();
+      for (const p of samples) {
+        const key = `${Math.floor(p.x / 2)},${Math.floor(p.z / 2)}`;
+        if (!this._sampleIndex.has(key)) this._sampleIndex.set(key, []);
+        this._sampleIndex.get(key).push(p);
+      }
+      this._sampleIndexLen = samples.length;
+    }
+    const reach = 0.75 + radius;
+    const span = Math.ceil(reach / 2);
+    const cx = Math.floor(x / 2), cz = Math.floor(z / 2);
+    for (let i = -span; i <= span; i++) {
+      for (let j = -span; j <= span; j++) {
+        for (const p of this._sampleIndex.get(`${cx + i},${cz + j}`) || []) {
+          if (Math.hypot(x - p.x, z - p.z) < reach) return true;
+        }
+      }
+    }
     return false;
   }
 

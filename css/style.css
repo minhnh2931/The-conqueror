@@ -787,9 +787,10 @@ button {
 }
 
 /* CARD-SLAM CLASH BANNER */
+/* Sits just above the action bar so the fight in the middle of the screen stays visible */
 .clash-banner {
   position: fixed;
-  top: 76px;
+  bottom: 104px;
   left: 50%;
   transform: translateX(-50%);
   z-index: 40;
@@ -797,7 +798,7 @@ button {
 }
 
 .clash-card {
-  min-width: 340px;
+  min-width: 420px;
   padding: 14px 20px;
   border-radius: 14px;
   background: linear-gradient(160deg, rgba(30, 14, 14, 0.94), rgba(15, 23, 42, 0.95));
@@ -863,17 +864,23 @@ button {
 .clash-dice-strip {
   display: flex;
   justify-content: center;
-  gap: 10px;
-  margin: 8px 0 4px;
+  gap: 12px;
+  margin: 12px 0 8px;
   font-size: 12px;
   color: #fde047;
   font-weight: 700;
 }
 
 .clash-result-line {
-  font-size: 12.5px;
-  color: #f8fafc;
-  font-weight: 600;
+  margin-top: 4px;
+  padding: 6px 12px;
+  border-radius: 10px;
+  background: rgba(250, 204, 21, 0.14);
+  border: 1px solid rgba(250, 204, 21, 0.45);
+  font-size: 17px;
+  color: #fef9c3;
+  font-weight: 800;
+  letter-spacing: 0.2px;
 }
 
 .action-bar {
@@ -1120,32 +1127,32 @@ button {
 
 /* Xúc xắc nhỏ trên thẻ giao tranh: nhảy số rồi dừng, tô thắng/thua từng cặp */
 .clash-dice-strip .mini-die {
-  width: 30px;
-  height: 30px;
-  border-radius: 7px;
+  width: 54px;
+  height: 54px;
+  border-radius: 12px;
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  font-size: 16px;
+  font-size: 30px;
   font-weight: 800;
   color: #0f172a;
   background: #f8fafc;
-  box-shadow: 0 3px 8px rgba(0, 0, 0, 0.45);
+  box-shadow: 0 5px 14px rgba(0, 0, 0, 0.5), inset 0 -4px 0 rgba(0, 0, 0, 0.12);
   animation: miniDieShake 0.14s infinite alternate;
   transition: transform 0.2s, background 0.2s, color 0.2s, box-shadow 0.2s, opacity 0.2s;
 }
 .clash-dice-strip .mini-die.atk { background: #ef4444; color: #fff; }
-.clash-dice-strip .mini-die.def { border: 2px solid #3b82f6; }
+.clash-dice-strip .mini-die.def { border: 3px solid #3b82f6; }
 .clash-dice-strip .mini-die.landed { animation: miniDieLand 0.3s ease-out; }
-.clash-dice-strip .mini-die.win { transform: translateY(-3px) scale(1.12); box-shadow: 0 0 14px #facc15, 0 3px 8px rgba(0, 0, 0, 0.45); }
+.clash-dice-strip .mini-die.win { transform: translateY(-5px) scale(1.14); box-shadow: 0 0 22px #facc15, 0 5px 14px rgba(0, 0, 0, 0.5); }
 .clash-dice-strip .mini-die.lose { opacity: 0.45; transform: scale(0.9); }
-.clash-dice-strip .mini-vs { align-self: center; color: #fb923c; font-size: 11px; letter-spacing: 1px; margin: 0 2px; }
+.clash-dice-strip .mini-vs { align-self: center; color: #fb923c; font-size: 16px; font-weight: 800; letter-spacing: 1px; margin: 0 6px; }
 @keyframes miniDieShake {
-  from { transform: rotate(-12deg) translateY(-2px); }
-  to { transform: rotate(12deg) translateY(1px); }
+  from { transform: rotate(-18deg) translateY(-6px) scale(0.94); }
+  to { transform: rotate(16deg) translateY(2px) scale(1.04); }
 }
 @keyframes miniDieLand {
-  0% { transform: scale(1.35); }
+  0% { transform: scale(1.5); }
   100% { transform: scale(1); }
 }
 
@@ -1155,4 +1162,91 @@ button {
 @keyframes resultReveal {
   from { opacity: 0; transform: scale(0.7) translateY(6px); }
   to { opacity: 1; transform: none; }
+}
+
+/* Collapsible side panels */
+.panel-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 10px;
+}
+.panel-head h3 {
+  margin-bottom: 0 !important;
+}
+.panel-collapse-btn {
+  flex: none;
+  width: 28px;
+  height: 28px;
+  border-radius: 8px;
+  border: 1px solid rgba(148, 163, 184, 0.3);
+  background: rgba(30, 41, 59, 0.85);
+  color: #e2e8f0;
+  font-size: 18px;
+  line-height: 1;
+  cursor: pointer;
+  transition: background 0.15s, border-color 0.15s;
+}
+.panel-collapse-btn:hover {
+  background: rgba(56, 189, 248, 0.2);
+  border-color: #38bdf8;
+}
+.panel-collapse-btn:focus-visible {
+  outline: 2px solid #fbbf24;
+  outline-offset: 2px;
+}
+.collapsible.collapsed {
+  width: auto;
+  min-height: 0;
+  padding: 6px;
+  overflow: hidden;
+}
+.collapsible.collapsed .panel-body,
+.collapsible.collapsed .panel-head h3 {
+  display: none;
+}
+.collapsible.collapsed .panel-head {
+  margin-bottom: 0;
+}
+.log-panel .panel-body {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  flex: 1;
+}
+
+/* Rules entry on the lobby + scrollable rules modal */
+.rules-link {
+  margin-top: 12px;
+}
+.help-card {
+  max-width: 560px;
+  max-height: 88vh;
+  display: flex;
+  flex-direction: column;
+}
+.help-body {
+  overflow-y: auto;
+  padding-right: 6px;
+  margin-bottom: 14px;
+  font-size: 13.5px;
+  line-height: 1.55;
+  color: #e2e8f0;
+}
+.help-body h4 {
+  margin: 14px 0 6px;
+  font-size: 13px;
+  letter-spacing: 0.5px;
+  text-transform: uppercase;
+  color: #fbbf24;
+}
+.help-lead {
+  color: #cbd5e1;
+}
+.help-body .help-list {
+  padding-left: 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
 }

@@ -1,8 +1,9 @@
+import { GEO_MAPS } from './geoMaps.js';
 /**
  * SkyRisk 3D — Hệ thống 3 Bản Đồ Chiến Thuật 3D:
  *  1. 'sky'            : Quần Đảo Bay (5 Đại Lục, 30 vùng)
- *  2. 'world'          : Bản Đồ Thế Giới Risk Cổ Điển (6 Châu Lục, 30 vùng)
- *  3. 'three_kingdoms' : Bản Đồ Tam Quốc Chí — Ngụy / Thục / Ngô (5 Đại Vùng, 28 vùng)
+ *  2. 'world'          : Bản Đồ Thế Giới Risk Cổ Điển (6 Châu Lục, 39 vùng)
+ *  3. 'three_kingdoms' : Bản Đồ Tam Quốc Chí — Ngụy / Thục / Ngô (5 Đại Vùng, 39 vùng)
  */
 
 export const PLAYER_COLORS = [
@@ -93,16 +94,16 @@ export const MAPS = {
     ],
   },
 
-  // ================== MAP 2: BẢN ĐỒ THẾ GIỚI (RISK CỔ ĐIỂN — 6 CHÂU LỤC, 30 VÙNG) ==================
+  // ================== MAP 2: BẢN ĐỒ THẾ GIỚI (RISK CỔ ĐIỂN — 6 CHÂU LỤC, 39 VÙNG) ==================
   world: {
     id: 'world',
     name: 'Bản Đồ Thế Giới (Risk Cổ Điển)',
     continents: [
       {
-        id: 'na', name: 'Bắc Mỹ', bonus: 4, color: '#fde047', biome: 'wind', y: 1.5,
+        id: 'na', name: 'Bắc Mỹ', bonus: 5, color: '#fde047', biome: 'wind', y: 1.5,
         hull: [[-45,-26],[-36,-32],[-20,-33],[-12,-25],[-15,-14],[-22,-4],[-31,-1],[-38,-8],[-44,-16]],
         river: [[-33,-24],[-28,-16],[-26,-8]],
-        description: 'Bắc Mỹ (5 vùng), nối sang Châu Âu, Nam Mỹ và Châu Á.',
+        description: 'Bắc Mỹ (8 vùng), nối sang Châu Âu, Nam Mỹ và Châu Á.',
       },
       {
         id: 'sa', name: 'Nam Mỹ', bonus: 2, color: '#fb7185', biome: 'forest', y: 1.2,
@@ -120,13 +121,13 @@ export const MAPS = {
         id: 'af', name: 'Châu Phi', bonus: 3, color: '#f97316', biome: 'coral', y: 1.3,
         hull: [[-9,-2],[3,-3],[11,4],[10,18],[4,29],[-4,27],[-10,14]],
         river: [[4,-1],[5,8],[4,16]],
-        description: 'Châu Phi (5 vùng), nối với Nam Mỹ, Châu Âu và Trung Đông.',
+        description: 'Châu Phi (6 vùng), nối với Nam Mỹ, Châu Âu và Trung Đông.',
       },
       {
-        id: 'as', name: 'Châu Á', bonus: 6, color: '#4ade80', biome: 'forest', y: 1.7,
+        id: 'as', name: 'Châu Á', bonus: 7, color: '#4ade80', biome: 'forest', y: 1.7,
         hull: [[16,-29],[32,-32],[45,-24],[46,-10],[40,2],[29,6],[18,1],[15,-12]],
         river: [[22,-18],[30,-12],[38,-8]],
-        description: 'Châu Á (7 vùng), đại lục rộng lớn nhất với thưởng +6 quân.',
+        description: 'Châu Á (12 vùng), đại lục rộng lớn nhất với thưởng +7 quân.',
       },
       {
         id: 'oc', name: 'Châu Đại Dương', bonus: 2, color: '#c084fc', biome: 'coral', y: 1.0,
@@ -136,42 +137,51 @@ export const MAPS = {
       },
     ],
     territories: [
-      // Bắc Mỹ (5)
-      { id: 'na_alaska', name: 'Alaska', continent: 'na', biome: 'frost', pos: [-40,1.5,-22], neighbors: ['na_canada','na_usa','as_siberia'] },
-      { id: 'na_canada', name: 'Canada', continent: 'na', biome: 'frost', pos: [-29,1.5,-26], neighbors: ['na_alaska','na_greenland','na_usa'] },
-      { id: 'na_greenland', name: 'Greenland', continent: 'na', biome: 'frost', pos: [-17,1.5,-26], neighbors: ['na_canada','eu_uk'] },
-      { id: 'na_usa', name: 'Hoa Kỳ', continent: 'na', biome: 'wind', pos: [-31,1.5,-14], neighbors: ['na_alaska','na_canada','na_mexico'] },
-      { id: 'na_mexico', name: 'Mexico', continent: 'na', biome: 'coral', pos: [-26,1.5,-5], neighbors: ['na_usa','sa_colombia'] },
+      // Bắc Mỹ (8). Láng giềng trên đất liền lấy tự động từ biên giới thật; ở đây chỉ ghi tuyến vượt biển.
+      { id: 'na_alaska', name: 'Alaska', continent: 'na', biome: 'frost', pos: [0,0,0], neighbors: ['as_kamchatka'] },
+      { id: 'na_northwest', name: 'Tây Bắc Canada', continent: 'na', biome: 'frost', pos: [0,0,0], neighbors: ['na_greenland'] },
+      { id: 'na_canada', name: 'Tây Canada', continent: 'na', biome: 'frost', pos: [0,0,0], neighbors: [] },
+      { id: 'na_quebec', name: 'Đông Canada', continent: 'na', biome: 'frost', pos: [0,0,0], neighbors: ['na_greenland'] },
+      { id: 'na_greenland', name: 'Greenland', continent: 'na', biome: 'frost', pos: [0,0,0], neighbors: ['na_northwest','na_quebec','eu_uk'] },
+      { id: 'na_westus', name: 'Tây Hoa Kỳ', continent: 'na', biome: 'wind', pos: [0,0,0], neighbors: [] },
+      { id: 'na_usa', name: 'Đông Hoa Kỳ', continent: 'na', biome: 'wind', pos: [0,0,0], neighbors: [] },
+      { id: 'na_mexico', name: 'Mexico', continent: 'na', biome: 'coral', pos: [0,0,0], neighbors: ['sa_colombia'] },
       // Nam Mỹ (4)
-      { id: 'sa_colombia', name: 'Colombia', continent: 'sa', biome: 'forest', pos: [-26,1.2,9], neighbors: ['na_mexico','sa_brazil','sa_peru'] },
-      { id: 'sa_brazil', name: 'Brazil', continent: 'sa', biome: 'forest', pos: [-19,1.2,16], neighbors: ['sa_colombia','sa_peru','sa_argentina','af_west'] },
-      { id: 'sa_peru', name: 'Peru', continent: 'sa', biome: 'forest', pos: [-28,1.2,20], neighbors: ['sa_colombia','sa_brazil','sa_argentina'] },
-      { id: 'sa_argentina', name: 'Argentina', continent: 'sa', biome: 'wind', pos: [-24,1.2,30], neighbors: ['sa_brazil','sa_peru'] },
+      { id: 'sa_colombia', name: 'Colombia', continent: 'sa', biome: 'forest', pos: [0,0,0], neighbors: ['na_mexico'] },
+      { id: 'sa_brazil', name: 'Brazil', continent: 'sa', biome: 'forest', pos: [0,0,0], neighbors: ['af_west'] },
+      { id: 'sa_peru', name: 'Peru', continent: 'sa', biome: 'forest', pos: [0,0,0], neighbors: [] },
+      { id: 'sa_argentina', name: 'Argentina', continent: 'sa', biome: 'wind', pos: [0,0,0], neighbors: [] },
       // Châu Âu (5)
-      { id: 'eu_uk', name: 'Anh Quốc', continent: 'eu', biome: 'forest', pos: [-7,1.8,-22], neighbors: ['na_greenland','eu_north','eu_west'] },
-      { id: 'eu_north', name: 'Bắc Âu', continent: 'eu', biome: 'frost', pos: [2,1.8,-26], neighbors: ['eu_uk','eu_west','eu_east'] },
-      { id: 'eu_west', name: 'Tây Âu', continent: 'eu', biome: 'forest', pos: [-4,1.8,-14], neighbors: ['eu_uk','eu_north','eu_south','af_north'] },
-      { id: 'eu_south', name: 'Nam Âu', continent: 'eu', biome: 'coral', pos: [4,1.8,-13], neighbors: ['eu_west','eu_east','af_egypt'] },
-      { id: 'eu_east', name: 'Đông Âu', continent: 'eu', biome: 'frost', pos: [8,1.8,-21], neighbors: ['eu_north','eu_south','as_russia','as_mideast'] },
-      // Châu Phi (5)
-      { id: 'af_north', name: 'Bắc Phi', continent: 'af', biome: 'coral', pos: [-5,1.3,3], neighbors: ['eu_west','af_egypt','af_west','af_congo'] },
-      { id: 'af_egypt', name: 'Ai Cập', continent: 'af', biome: 'coral', pos: [5,1.3,3], neighbors: ['eu_south','af_north','af_congo','as_mideast'] },
-      { id: 'af_west', name: 'Tây Phi', continent: 'af', biome: 'coral', pos: [-6,1.3,13], neighbors: ['sa_brazil','af_north','af_congo','af_south'] },
-      { id: 'af_congo', name: 'Congo', continent: 'af', biome: 'forest', pos: [4,1.3,14], neighbors: ['af_north','af_egypt','af_west','af_south'] },
-      { id: 'af_south', name: 'Nam Phi', continent: 'af', biome: 'wind', pos: [1,1.3,24], neighbors: ['af_west','af_congo'] },
-      // Châu Á (7)
-      { id: 'as_russia', name: 'Nga', continent: 'as', biome: 'frost', pos: [22,1.7,-24], neighbors: ['eu_east','as_siberia','as_mideast','as_china'] },
-      { id: 'as_siberia', name: 'Siberia', continent: 'as', biome: 'frost', pos: [37,1.7,-24], neighbors: ['as_russia','as_china','as_japan','na_alaska'] },
-      { id: 'as_mideast', name: 'Trung Đông', continent: 'as', biome: 'coral', pos: [20,1.7,-10], neighbors: ['eu_east','af_egypt','as_russia','as_india'] },
-      { id: 'as_india', name: 'Ấn Độ', continent: 'as', biome: 'forest', pos: [26,1.7,-2], neighbors: ['as_mideast','as_china','as_sea'] },
-      { id: 'as_china', name: 'Trung Quốc', continent: 'as', biome: 'wind', pos: [34,1.7,-12], neighbors: ['as_russia','as_siberia','as_india','as_sea','as_japan'] },
-      { id: 'as_japan', name: 'Nhật Bản', continent: 'as', biome: 'aether', pos: [43,1.7,-12], neighbors: ['as_siberia','as_china'] },
-      { id: 'as_sea', name: 'Đông Nam Á', continent: 'as', biome: 'forest', pos: [36,1.7,-1], neighbors: ['as_india','as_china','oc_indo'] },
+      { id: 'eu_uk', name: 'Anh Quốc', continent: 'eu', biome: 'forest', pos: [0,0,0], neighbors: ['na_greenland','eu_north','eu_west'] },
+      { id: 'eu_north', name: 'Bắc Âu', continent: 'eu', biome: 'frost', pos: [0,0,0], neighbors: ['eu_uk'] },
+      { id: 'eu_west', name: 'Tây Âu', continent: 'eu', biome: 'forest', pos: [0,0,0], neighbors: ['eu_uk','af_north'] },
+      { id: 'eu_south', name: 'Nam Âu', continent: 'eu', biome: 'coral', pos: [0,0,0], neighbors: ['af_egypt'] },
+      { id: 'eu_east', name: 'Đông Âu', continent: 'eu', biome: 'frost', pos: [0,0,0], neighbors: ['as_mideast'] },
+      // Châu Phi (6)
+      { id: 'af_north', name: 'Bắc Phi', continent: 'af', biome: 'coral', pos: [0,0,0], neighbors: ['eu_west'] },
+      { id: 'af_sahel', name: 'Sahel', continent: 'af', biome: 'coral', pos: [0,0,0], neighbors: [] },
+      { id: 'af_egypt', name: 'Ai Cập', continent: 'af', biome: 'coral', pos: [0,0,0], neighbors: ['eu_south'] },
+      { id: 'af_west', name: 'Tây Phi', continent: 'af', biome: 'coral', pos: [0,0,0], neighbors: ['sa_brazil','af_south'] },
+      { id: 'af_congo', name: 'Congo', continent: 'af', biome: 'forest', pos: [0,0,0], neighbors: [] },
+      { id: 'af_south', name: 'Nam Phi', continent: 'af', biome: 'wind', pos: [0,0,0], neighbors: [] },
+      // Châu Á (12)
+      { id: 'as_russia', name: 'Nga', continent: 'as', biome: 'frost', pos: [0,0,0], neighbors: [] },
+      { id: 'as_siberia', name: 'Siberia', continent: 'as', biome: 'frost', pos: [0,0,0], neighbors: [] },
+      { id: 'as_yakutsk', name: 'Yakutsk', continent: 'as', biome: 'frost', pos: [0,0,0], neighbors: [] },
+      { id: 'as_kamchatka', name: 'Kamchatka', continent: 'as', biome: 'frost', pos: [0,0,0], neighbors: ['na_alaska','as_japan'] },
+      { id: 'as_central', name: 'Trung Á', continent: 'as', biome: 'wind', pos: [0,0,0], neighbors: [] },
+      { id: 'as_mongolia', name: 'Mông Cổ', continent: 'as', biome: 'wind', pos: [0,0,0], neighbors: [] },
+      { id: 'as_mideast', name: 'Trung Đông', continent: 'as', biome: 'coral', pos: [0,0,0], neighbors: ['eu_east'] },
+      { id: 'as_persia', name: 'Ba Tư', continent: 'as', biome: 'coral', pos: [0,0,0], neighbors: [] },
+      { id: 'as_india', name: 'Ấn Độ', continent: 'as', biome: 'forest', pos: [0,0,0], neighbors: [] },
+      { id: 'as_china', name: 'Trung Quốc', continent: 'as', biome: 'wind', pos: [0,0,0], neighbors: ['as_japan'] },
+      { id: 'as_japan', name: 'Nhật Bản', continent: 'as', biome: 'aether', pos: [0,0,0], neighbors: ['as_kamchatka','as_china'] },
+      { id: 'as_sea', name: 'Đông Nam Á', continent: 'as', biome: 'forest', pos: [0,0,0], neighbors: ['oc_indo'] },
       // Châu Đại Dương (4)
-      { id: 'oc_indo', name: 'Indonesia', continent: 'oc', biome: 'forest', pos: [29,1.0,17], neighbors: ['as_sea','oc_wa','oc_ea'] },
-      { id: 'oc_wa', name: 'Tây Úc', continent: 'oc', biome: 'coral', pos: [26,1.0,26], neighbors: ['oc_indo','oc_ea'] },
-      { id: 'oc_ea', name: 'Đông Úc', continent: 'oc', biome: 'coral', pos: [36,1.0,24], neighbors: ['oc_indo','oc_wa','oc_nz'] },
-      { id: 'oc_nz', name: 'New Zealand', continent: 'oc', biome: 'forest', pos: [39,1.0,30], neighbors: ['oc_ea'] },
+      { id: 'oc_indo', name: 'Indonesia', continent: 'oc', biome: 'forest', pos: [0,0,0], neighbors: ['as_sea','oc_wa','oc_ea'] },
+      { id: 'oc_wa', name: 'Tây Úc', continent: 'oc', biome: 'coral', pos: [0,0,0], neighbors: ['oc_indo'] },
+      { id: 'oc_ea', name: 'Đông Úc', continent: 'oc', biome: 'coral', pos: [0,0,0], neighbors: ['oc_indo','oc_nz'] },
+      { id: 'oc_nz', name: 'New Zealand', continent: 'oc', biome: 'forest', pos: [0,0,0], neighbors: ['oc_ea'] },
     ],
     gateBridges: [
       ['na_greenland','eu_uk'], ['na_mexico','sa_colombia'], ['sa_brazil','af_west'],
@@ -180,7 +190,7 @@ export const MAPS = {
     ],
   },
 
-  // ================== MAP 3: BẢN ĐỒ TAM QUỐC CHÍ (5 ĐẠI VÙNG — NGỤY / THỤC / NGÔ, 28 VÙNG) ==================
+  // ================== MAP 3: BẢN ĐỒ TAM QUỐC CHÍ (5 ĐẠI VÙNG — NGỤY / THỤC / NGÔ, 39 VÙNG) ==================
   three_kingdoms: {
     id: 'three_kingdoms',
     name: 'Tam Quốc Chí (Ngụy – Thục – Ngô)',
@@ -189,7 +199,7 @@ export const MAPS = {
         id: 'wei', name: 'Bắc Ngụy (Ký – U Châu)', bonus: 5, color: '#60a5fa', biome: 'frost', y: 1.9,
         hull: [[-22,-30],[-6,-34],[15,-34],[30,-27],[26,-16],[10,-15],[-8,-16],[-24,-19]],
         river: [[-16,-22],[0,-21],[16,-22]],
-        description: 'Đất căn bản của Tào Ngụy phương Bắc (6 vùng), kỵ binh hùng mạnh.',
+        description: 'Đất căn bản của Tào Ngụy phương Bắc (7 vùng), kỵ binh hùng mạnh.',
       },
       {
         id: 'zhongyuan', name: 'Trung Nguyên (Lạc Dương)', bonus: 5, color: '#fbbf24', biome: 'aether', y: 2.1,
@@ -198,58 +208,69 @@ export const MAPS = {
         description: 'Trung tâm thiên hạ (6 vùng) với Hổ Lao Quan & Đồng Quan hiểm yếu.',
       },
       {
-        id: 'shu', name: 'Tây Thục (Ích Châu)', bonus: 4, color: '#4ade80', biome: 'forest', y: 1.6,
+        id: 'shu', name: 'Tây Thục (Ích Châu)', bonus: 6, color: '#4ade80', biome: 'forest', y: 1.6,
         hull: [[-43,-12],[-28,-13],[-22,-2],[-23,14],[-31,26],[-43,22],[-45,6]],
         river: [[-38,-4],[-33,6],[-29,16]],
-        description: 'Đất Thục hiểm trở (5 vùng), dễ thủ khó công với ải Kiếm Các.',
+        description: 'Đất Thục hiểm trở (9 vùng), dễ thủ khó công với ải Kiếm Các.',
       },
       {
-        id: 'jing', name: 'Kinh Châu (Ngã Tư Thiên Hạ)', bonus: 4, color: '#f97316', biome: 'wind', y: 1.3,
+        id: 'jing', name: 'Kinh Châu (Ngã Tư Thiên Hạ)', bonus: 5, color: '#f97316', biome: 'wind', y: 1.3,
         hull: [[-15,12],[4,11],[12,21],[5,32],[-12,33],[-18,22]],
         river: [[-12,18],[-3,21],[7,22]],
-        description: 'Binh gia tất tranh (5 vùng) — cửa ngõ nối Thục, Ngụy và Đông Ngô!',
+        description: 'Binh gia tất tranh (7 vùng) — cửa ngõ nối Thục, Ngụy và Đông Ngô!',
       },
       {
-        id: 'wu', name: 'Đông Ngô (Giang Đông)', bonus: 5, color: '#ef4444', biome: 'coral', y: 1.1,
+        id: 'wu', name: 'Đông Ngô (Giang Đông)', bonus: 7, color: '#ef4444', biome: 'coral', y: 1.1,
         hull: [[18,10],[35,8],[44,17],[42,31],[28,36],[17,28]],
         river: [[22,16],[31,18],[39,21]],
-        description: 'Giang Đông phú cường (6 vùng) với sông Trường Giang bảo hộ.',
+        description: 'Giang Đông phú cường (10 vùng) với sông Trường Giang bảo hộ.',
       },
     ],
     territories: [
-      // Bắc Ngụy (6)
-      { id: 'tk_bingzhou', name: 'Tịnh Châu', continent: 'wei', biome: 'frost', pos: [-16,1.9,-24], neighbors: ['tk_ye','tk_changan'] },
-      { id: 'tk_ye', name: 'Nghiệp Thành', continent: 'wei', biome: 'wind', pos: [-2,1.9,-25], neighbors: ['tk_bingzhou','tk_youzhou','tk_pingyuan','tk_hulao'] },
-      { id: 'tk_youzhou', name: 'U Châu', continent: 'wei', biome: 'frost', pos: [12,1.9,-30], neighbors: ['tk_ye','tk_beiping','tk_pingyuan'] },
-      { id: 'tk_beiping', name: 'Bắc Bình', continent: 'wei', biome: 'frost', pos: [24,1.9,-25], neighbors: ['tk_youzhou','tk_pingyuan'] },
-      { id: 'tk_pingyuan', name: 'Bình Nguyên', continent: 'wei', biome: 'wind', pos: [14,1.9,-20], neighbors: ['tk_ye','tk_youzhou','tk_beiping','tk_puyang'] },
-      { id: 'tk_puyang', name: 'Bộc Dương', continent: 'wei', biome: 'wind', pos: [21,1.9,-17], neighbors: ['tk_pingyuan','tk_xuzhou'] },
+      // Bắc Ngụy (7). Láng giềng trên đất liền lấy tự động từ biên giới thật; ở đây chỉ ghi tuyến vượt biển.
+      { id: 'tk_bingzhou', name: 'Tịnh Châu', continent: 'wei', biome: 'frost', pos: [0,0,0], neighbors: [] },
+      { id: 'tk_ye', name: 'Nghiệp Thành', continent: 'wei', biome: 'wind', pos: [0,0,0], neighbors: [] },
+      { id: 'tk_youzhou', name: 'U Châu', continent: 'wei', biome: 'frost', pos: [0,0,0], neighbors: [] },
+      { id: 'tk_beiping', name: 'Bắc Bình', continent: 'wei', biome: 'frost', pos: [0,0,0], neighbors: [] },
+      { id: 'tk_liaodong', name: 'Liêu Đông', continent: 'wei', biome: 'frost', pos: [0,0,0], neighbors: ['tk_pingyuan'] },
+      { id: 'tk_pingyuan', name: 'Bình Nguyên', continent: 'wei', biome: 'wind', pos: [0,0,0], neighbors: ['tk_liaodong'] },
+      { id: 'tk_puyang', name: 'Bộc Dương', continent: 'wei', biome: 'wind', pos: [0,0,0], neighbors: [] },
       // Trung Nguyên (6)
-      { id: 'tk_changan', name: 'Trường An', continent: 'zhongyuan', biome: 'aether', pos: [-12,2.1,-5], neighbors: ['tk_bingzhou','tk_tongguan','tk_hanzhong'] },
-      { id: 'tk_tongguan', name: 'Đồng Quan', continent: 'zhongyuan', biome: 'aether', pos: [-4,2.1,-4], neighbors: ['tk_changan','tk_luoyang','tk_xiangyang'] },
-      { id: 'tk_luoyang', name: 'Lạc Dương', continent: 'zhongyuan', biome: 'aether', pos: [4,2.1,-6], neighbors: ['tk_tongguan','tk_hulao','tk_xuchang'] },
-      { id: 'tk_hulao', name: 'Hổ Lao Quan', continent: 'zhongyuan', biome: 'aether', pos: [11,2.1,-6], neighbors: ['tk_ye','tk_luoyang','tk_xuchang','tk_xuzhou'] },
-      { id: 'tk_xuchang', name: 'Hứa Xương', continent: 'zhongyuan', biome: 'aether', pos: [8,2.1,3], neighbors: ['tk_luoyang','tk_hulao','tk_xuzhou','tk_fancheng','tk_hefei'] },
-      { id: 'tk_xuzhou', name: 'Từ Châu', continent: 'zhongyuan', biome: 'wind', pos: [20,2.1,-2], neighbors: ['tk_puyang','tk_hulao','tk_xuchang','tk_hefei'] },
-      // Tây Thục (5)
-      { id: 'tk_hanzhong', name: 'Hán Trung', continent: 'shu', biome: 'forest', pos: [-30,1.6,-8], neighbors: ['tk_changan','tk_jiange','tk_chengdu'] },
-      { id: 'tk_jiange', name: 'Kiếm Các', continent: 'shu', biome: 'frost', pos: [-38,1.6,-2], neighbors: ['tk_hanzhong','tk_chengdu'] },
-      { id: 'tk_chengdu', name: 'Thành Đô', continent: 'shu', biome: 'forest', pos: [-35,1.6,8], neighbors: ['tk_hanzhong','tk_jiange','tk_yongan','tk_nanzhong'] },
-      { id: 'tk_yongan', name: 'Vĩnh An', continent: 'shu', biome: 'forest', pos: [-26,1.6,10], neighbors: ['tk_chengdu','tk_nanzhong','tk_jiangling'] },
-      { id: 'tk_nanzhong', name: 'Nam Trung', continent: 'shu', biome: 'forest', pos: [-35,1.6,20], neighbors: ['tk_chengdu','tk_yongan'] },
-      // Kinh Châu (5)
-      { id: 'tk_xiangyang', name: 'Tương Dương', continent: 'jing', biome: 'wind', pos: [-10,1.3,16], neighbors: ['tk_tongguan','tk_fancheng','tk_jiangling'] },
-      { id: 'tk_fancheng', name: 'Phàn Thành', continent: 'jing', biome: 'wind', pos: [1,1.3,15], neighbors: ['tk_xuchang','tk_xiangyang','tk_chibi'] },
-      { id: 'tk_jiangling', name: 'Giang Lăng', continent: 'jing', biome: 'forest', pos: [-11,1.3,25], neighbors: ['tk_yongan','tk_xiangyang','tk_changsha','tk_chibi'] },
-      { id: 'tk_chibi', name: 'Xích Bích', continent: 'jing', biome: 'volcano', pos: [5,1.3,23], neighbors: ['tk_fancheng','tk_jiangling','tk_changsha','tk_chaisang'] },
-      { id: 'tk_changsha', name: 'Trường Sa', continent: 'jing', biome: 'forest', pos: [-3,1.3,30], neighbors: ['tk_jiangling','tk_chibi'] },
-      // Đông Ngô (6)
-      { id: 'tk_hefei', name: 'Hợp Phì', continent: 'wu', biome: 'wind', pos: [23,1.1,13], neighbors: ['tk_xuchang','tk_xuzhou','tk_jianye','tk_chaisang'] },
-      { id: 'tk_jianye', name: 'Kiến Nghiệp', continent: 'wu', biome: 'coral', pos: [35,1.1,14], neighbors: ['tk_hefei','tk_wu','tk_chaisang'] },
-      { id: 'tk_chaisang', name: 'Sài Tang', continent: 'wu', biome: 'coral', pos: [22,1.1,23], neighbors: ['tk_chibi','tk_hefei','tk_jianye','tk_kuaiji','tk_jiaozhou'] },
-      { id: 'tk_wu', name: 'Ngô Quận', continent: 'wu', biome: 'coral', pos: [39,1.1,22], neighbors: ['tk_jianye','tk_kuaiji'] },
-      { id: 'tk_kuaiji', name: 'Cối Kê', continent: 'wu', biome: 'coral', pos: [34,1.1,30], neighbors: ['tk_chaisang','tk_wu','tk_jiaozhou'] },
-      { id: 'tk_jiaozhou', name: 'Giao Châu', continent: 'wu', biome: 'forest', pos: [24,1.1,32], neighbors: ['tk_chaisang','tk_kuaiji'] },
+      { id: 'tk_changan', name: 'Trường An', continent: 'zhongyuan', biome: 'aether', pos: [0,0,0], neighbors: [] },
+      { id: 'tk_tongguan', name: 'Đồng Quan', continent: 'zhongyuan', biome: 'aether', pos: [0,0,0], neighbors: [] },
+      { id: 'tk_luoyang', name: 'Lạc Dương', continent: 'zhongyuan', biome: 'aether', pos: [0,0,0], neighbors: [] },
+      { id: 'tk_hulao', name: 'Hổ Lao Quan', continent: 'zhongyuan', biome: 'aether', pos: [0,0,0], neighbors: [] },
+      { id: 'tk_xuchang', name: 'Hứa Xương', continent: 'zhongyuan', biome: 'aether', pos: [0,0,0], neighbors: [] },
+      { id: 'tk_xuzhou', name: 'Từ Châu', continent: 'zhongyuan', biome: 'wind', pos: [0,0,0], neighbors: [] },
+      // Tây Thục (9)
+      { id: 'tk_hanzhong', name: 'Hán Trung', continent: 'shu', biome: 'forest', pos: [0,0,0], neighbors: [] },
+      { id: 'tk_jiange', name: 'Kiếm Các', continent: 'shu', biome: 'frost', pos: [0,0,0], neighbors: [] },
+      { id: 'tk_chengdu', name: 'Thành Đô', continent: 'shu', biome: 'forest', pos: [0,0,0], neighbors: [] },
+      { id: 'tk_baxian', name: 'Ba Quận', continent: 'shu', biome: 'forest', pos: [0,0,0], neighbors: [] },
+      { id: 'tk_yongan', name: 'Vĩnh An', continent: 'shu', biome: 'forest', pos: [0,0,0], neighbors: [] },
+      { id: 'tk_yuexi', name: 'Việt Tây', continent: 'shu', biome: 'frost', pos: [0,0,0], neighbors: [] },
+      { id: 'tk_nanzhong', name: 'Nam Trung', continent: 'shu', biome: 'forest', pos: [0,0,0], neighbors: [] },
+      { id: 'tk_zangke', name: 'Tường Kha', continent: 'shu', biome: 'forest', pos: [0,0,0], neighbors: [] },
+      { id: 'tk_yongchang', name: 'Vĩnh Xương', continent: 'shu', biome: 'forest', pos: [0,0,0], neighbors: [] },
+      // Kinh Châu (7)
+      { id: 'tk_xiangyang', name: 'Tương Dương', continent: 'jing', biome: 'wind', pos: [0,0,0], neighbors: [] },
+      { id: 'tk_fancheng', name: 'Phàn Thành', continent: 'jing', biome: 'wind', pos: [0,0,0], neighbors: [] },
+      { id: 'tk_jiangling', name: 'Giang Lăng', continent: 'jing', biome: 'forest', pos: [0,0,0], neighbors: [] },
+      { id: 'tk_chibi', name: 'Xích Bích', continent: 'jing', biome: 'volcano', pos: [0,0,0], neighbors: [] },
+      { id: 'tk_wuling', name: 'Vũ Lăng', continent: 'jing', biome: 'forest', pos: [0,0,0], neighbors: [] },
+      { id: 'tk_changsha', name: 'Trường Sa', continent: 'jing', biome: 'forest', pos: [0,0,0], neighbors: [] },
+      { id: 'tk_lingling', name: 'Linh Lăng', continent: 'jing', biome: 'forest', pos: [0,0,0], neighbors: [] },
+      // Đông Ngô (10)
+      { id: 'tk_hefei', name: 'Hợp Phì', continent: 'wu', biome: 'wind', pos: [0,0,0], neighbors: [] },
+      { id: 'tk_jianye', name: 'Kiến Nghiệp', continent: 'wu', biome: 'coral', pos: [0,0,0], neighbors: [] },
+      { id: 'tk_chaisang', name: 'Sài Tang', continent: 'wu', biome: 'coral', pos: [0,0,0], neighbors: [] },
+      { id: 'tk_luling', name: 'Lư Lăng', continent: 'wu', biome: 'forest', pos: [0,0,0], neighbors: [] },
+      { id: 'tk_wu', name: 'Ngô Quận', continent: 'wu', biome: 'coral', pos: [0,0,0], neighbors: [] },
+      { id: 'tk_kuaiji', name: 'Cối Kê', continent: 'wu', biome: 'coral', pos: [0,0,0], neighbors: [] },
+      { id: 'tk_jianan', name: 'Kiến An', continent: 'wu', biome: 'coral', pos: [0,0,0], neighbors: [] },
+      { id: 'tk_jiaozhou', name: 'Thương Ngô', continent: 'wu', biome: 'forest', pos: [0,0,0], neighbors: [] },
+      { id: 'tk_panyu', name: 'Phiên Ngung', continent: 'wu', biome: 'coral', pos: [0,0,0], neighbors: [] },
+      { id: 'tk_jiaozhi', name: 'Giao Chỉ', continent: 'wu', biome: 'forest', pos: [0,0,0], neighbors: [] },
     ],
     gateBridges: [
       ['tk_bingzhou','tk_changan'], ['tk_ye','tk_hulao'], ['tk_puyang','tk_xuzhou'],
@@ -259,6 +280,25 @@ export const MAPS = {
     ],
   },
 };
+
+// Bản đồ địa lý thật (Thế Giới, Tam Quốc): toạ độ vùng theo dữ liệu Natural Earth, mặt đất phẳng một độ cao,
+// và hai vùng có chung biên giới thật thì nối nhau (giữ nguyên các đường biển cũ).
+export const GEO_LAND_Y = 0;
+for (const [mapId, geo] of Object.entries(GEO_MAPS)) {
+  const m = MAPS[mapId];
+  if (!m) continue;
+  m.geo = geo;
+  m.continents.forEach((c) => { c.y = GEO_LAND_Y; });
+  const byId = new Map(m.territories.map((t) => [t.id, t]));
+  for (const t of m.territories) {
+    const g = geo.territories[t.id];
+    if (g) t.pos = [g.pos[0], GEO_LAND_Y, g.pos[1]];
+  }
+  for (const [a, b] of geo.landAdjacency) {
+    const ta = byId.get(a);
+    if (ta && byId.has(b) && !ta.neighbors.includes(b)) ta.neighbors.push(b);
+  }
+}
 
 // Đảm bảo mọi cạnh nối đối xứng hai chiều trên cả 3 bản đồ
 Object.values(MAPS).forEach((m) => {
@@ -270,6 +310,37 @@ Object.values(MAPS).forEach((m) => {
     }
   }
 });
+
+// Geo maps: a link between two territories without a shared border is only kept
+// when it crosses the sea (drawn as a ferry route). Links running purely over land are dropped.
+function insideFlat(flat, x, z) {
+  let inside = false;
+  for (let i = 0, j = flat.length - 2; i < flat.length; j = i, i += 2) {
+    const ax = flat[i], az = flat[i + 1], bx = flat[j], bz = flat[j + 1];
+    if ((az > z) !== (bz > z) && x < ((bx - ax) * (z - az)) / (bz - az) + ax) inside = !inside;
+  }
+  return inside;
+}
+for (const [mapId, geo] of Object.entries(GEO_MAPS)) {
+  const m = MAPS[mapId];
+  if (!m) continue;
+  const rings = [...Object.values(geo.territories).flatMap((g) => g.shapes), ...geo.neutral].map((s) => s.outer);
+  const isLand = (x, z) => rings.some((r) => insideFlat(r, x, z));
+  const land = new Set(geo.landAdjacency.map((p) => [...p].sort().join('|')));
+  const halfW = (geo.bounds[1] - geo.bounds[0]) / 2;
+  const byId = new Map(m.territories.map((t) => [t.id, t]));
+  for (const t of m.territories) {
+    t.neighbors = t.neighbors.filter((nId) => {
+      const n = byId.get(nId);
+      if (!n || land.has([t.id, nId].sort().join('|'))) return true;
+      const [ax, , az] = t.pos, [bx, , bz] = n.pos;
+      if (Math.abs(bx - ax) > halfW) return true; // wraps around the map edge: sea route
+      const steps = Math.ceil(Math.hypot(bx - ax, bz - az) / 0.5);
+      for (let i = 1; i < steps; i++) if (!isLand(ax + ((bx - ax) * i) / steps, az + ((bz - az) * i) / steps)) return true;
+      return false;
+    });
+  }
+}
 
 // Export mảng live thay đổi theo bản đồ đang chọn (tương thích hoàn toàn với engine & AI!)
 export let ACTIVE_MAP_ID = 'sky';

@@ -45,8 +45,8 @@
           <label>Chọn Bản Đồ Chiến Trường</label>
           <select id="solo-map-select">
             <option value="sky">🏝️ Quần Đảo Bay (5 Đại Lục · 30 vùng)</option>
-            <option value="world">🌍 Bản Đồ Thế Giới — Risk Cổ Điển (6 Châu Lục · 30 vùng)</option>
-            <option value="three_kingdoms">🐉 Tam Quốc Chí — Ngụy · Thục · Ngô (5 Đại Vùng · 28 vùng)</option>
+            <option value="world">🌍 Bản Đồ Thế Giới — Risk Cổ Điển (6 Châu Lục · 39 vùng)</option>
+            <option value="three_kingdoms">🐉 Tam Quốc Chí — Ngụy · Thục · Ngô (5 Đại Vùng · 39 vùng)</option>
           </select>
         </div>
         <div class="form-row">
@@ -88,8 +88,8 @@
             <label>Chọn Bản Đồ Chiến Trường</label>
             <select id="host-map-select">
               <option value="sky">🏝️ Quần Đảo Bay (5 Đại Lục · 30 vùng)</option>
-              <option value="world">🌍 Bản Đồ Thế Giới — Risk Cổ Điển (6 Châu Lục · 30 vùng)</option>
-              <option value="three_kingdoms">🐉 Tam Quốc Chí — Ngụy · Thục · Ngô (5 Đại Vùng · 28 vùng)</option>
+              <option value="world">🌍 Bản Đồ Thế Giới — Risk Cổ Điển (6 Châu Lục · 39 vùng)</option>
+              <option value="three_kingdoms">🐉 Tam Quốc Chí — Ngụy · Thục · Ngô (5 Đại Vùng · 39 vùng)</option>
             </select>
           </div>
           <div class="form-row">
@@ -141,6 +141,8 @@
         </div>
       </div>
 
+      <button id="btn-lobby-rules" class="btn-secondary full-width rules-link">📖 Luật chơi &amp; cách chơi</button>
+
       <div class="lobby-footer">
         <span>Chạy trực tiếp trên trình duyệt &amp; GitHub Pages (WebRTC P2P)</span>
       </div>
@@ -178,22 +180,31 @@
     </header>
 
     <!-- Left Panel: Players + Owned Territories -->
-    <aside class="players-panel glass-panel">
-      <h3>Các Phe Tham Chiến</h3>
-      <div id="players-list"></div>
-
-      <h3 style="margin-top:12px;">Đảo Của Bạn (<span id="owned-count">0</span>)</h3>
-      <div id="owned-islands-list" class="owned-islands-list"></div>
+    <aside class="players-panel glass-panel collapsible" id="players-panel">
+      <div class="panel-head">
+        <h3>Các Phe Tham Chiến</h3>
+        <button class="panel-collapse-btn" data-panel="players-panel" aria-expanded="true" aria-label="Thu gọn bảng các phe" title="Thu gọn / Mở rộng">‹</button>
+      </div>
+      <div class="panel-body">
+        <div id="players-list"></div>
+        <h3 style="margin-top:12px;">Vùng Đất Của Bạn (<span id="owned-count">0</span>)</h3>
+        <div id="owned-islands-list" class="owned-islands-list"></div>
+      </div>
     </aside>
 
     <!-- Right Panel: Links Inspector + Combat Log -->
-    <aside class="log-panel glass-panel">
-      <div id="links-inspector" class="links-inspector hidden">
-        <h3 id="inspector-title">Liên Kết Đảo</h3>
-        <div id="inspector-links" class="inspector-links"></div>
+    <aside class="log-panel glass-panel collapsible" id="log-panel">
+      <div class="panel-head">
+        <h3>Nhật Ký Chiến Trường</h3>
+        <button class="panel-collapse-btn" data-panel="log-panel" aria-expanded="true" aria-label="Thu gọn nhật ký" title="Thu gọn / Mở rộng">›</button>
       </div>
-      <h3>Nhật Ký Chiến Trường</h3>
-      <div id="combat-log"></div>
+      <div class="panel-body">
+        <div id="links-inspector" class="links-inspector hidden">
+          <h3 id="inspector-title">Liên Kết Đảo</h3>
+          <div id="inspector-links" class="inspector-links"></div>
+        </div>
+        <div id="combat-log"></div>
+      </div>
     </aside>
 
     <!-- 2D FLAT STRATEGIC MAP PANEL -->
@@ -316,14 +327,34 @@
 
   <!-- HELP MODAL -->
   <div id="help-modal" class="modal hidden">
-    <div class="modal-card glass-panel">
-      <h3>Hướng Dẫn Chơi SkyRisk 3D</h3>
-      <ul class="help-list">
-        <li><strong>Điều khiển Camera:</strong> Kéo chuột trái để xoay góc nhìn 3D, cuộn chuột để phóng to/thu nhỏ, chuột phải để di chuyển bản đồ.</li>
-        <li><strong>1. Tăng Viện:</strong> Đầu lượt nhận quân dựa trên số đảo (tối thiểu 3) + thưởng cụm đảo + đổi thẻ. Click vào đảo của bạn để đặt quân.</li>
-        <li><strong>2. Tấn Công:</strong> Chọn đảo của bạn (có &ge; 2 quân), sau đó chọn đảo liền kề của địch (nối bằng cầu) để đổ xúc xắc tấn công. Chiếm ít nhất 1 đảo mỗi lượt sẽ nhận 1 Thẻ Bài!</li>
-        <li><strong>3. Điều Quân:</strong> Cuối lượt có thể chuyển quân từ 1 đảo sang đảo khác cùng phe nếu có đường nối liên thông qua các đảo của bạn.</li>
-      </ul>
+    <div class="modal-card glass-panel help-card">
+      <h3>Luật Chơi SkyRisk 3D</h3>
+      <div class="help-body">
+        <p class="help-lead">Mục tiêu: chiếm toàn bộ bản đồ. Ai mất hết vùng đất thì bị loại.</p>
+        <h4>Mỗi lượt gồm 3 pha</h4>
+        <ol class="help-list">
+          <li><strong>Tăng viện.</strong> Nhận quân bằng số vùng đang giữ chia 2 (ít nhất 5), cộng thưởng nếu chiếm trọn một châu lục / đại vùng (xem nút 🏆). Bấm vào vùng của mình để đặt quân.</li>
+          <li><strong>Tấn công.</strong> Chọn vùng của mình có từ 2 quân, rồi chọn vùng địch kề bên. Bên công đổ tối đa 3 xúc xắc (luôn phải để lại 1 quân), bên thủ tối đa 2. So từng cặp từ cao xuống thấp: số lớn hơn thắng, <em>hoà thì bên thủ thắng</em>. Mỗi cặp thua mất 1 quân. Hạ hết quân thủ thì chiếm vùng và chuyển quân sang. Đánh bao nhiêu lần tuỳ ý.</li>
+          <li><strong>Điều quân.</strong> Một lần mỗi lượt, chuyển quân giữa hai vùng của mình nếu có đường đi qua các vùng của mình.</li>
+        </ol>
+        <h4>Vùng nào đánh được vùng nào?</h4>
+        <ul class="help-list">
+          <li>Hai vùng <strong>chung biên giới</strong> thì đánh nhau được.</li>
+          <li>Hai vùng cách nhau một đoạn biển ngắn nối bằng <strong>tuyến vượt biển</strong>: có bến gỗ ở hai bờ và con thuyền ở giữa.</li>
+          <li>Map Quần Đảo Bay: các đảo nối bằng cầu, có 7 cầu Cửa Ngõ giữa các đại lục.</li>
+        </ul>
+        <h4>Thẻ bài</h4>
+        <ul class="help-list">
+          <li>Chiếm được ít nhất 1 vùng trong lượt thì nhận 1 thẻ. Đổi bộ 3 thẻ lấy quân: lần lượt +4, +6, +8, +10, +12, +15, sau đó mỗi lần thêm 5.</li>
+          <li>Tiêu diệt một phe thì lấy hết thẻ của phe đó.</li>
+        </ul>
+        <h4>Điều khiển</h4>
+        <ul class="help-list">
+          <li>Kéo chuột trái để xoay, cuộn để phóng to/thu nhỏ, chuột phải hoặc WASD/mũi tên để trượt bản đồ.</li>
+          <li>🎥 Theo Dõi: camera tự lia tới trận đánh. 🌍 Toàn Cảnh: về góc nhìn cả bản đồ. Nút ‹ › trên hai bảng bên để thu gọn.</li>
+          <li>Mỗi lượt có 45 giây; hết giờ sẽ tự sang pha kế tiếp.</li>
+        </ul>
+      </div>
       <button id="btn-close-help" class="btn-primary full-width">Đã Hiểu</button>
     </div>
   </div>

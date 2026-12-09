@@ -132,13 +132,15 @@ export class BattleDirector {
     const tickDef = badgeTick(D, defBefore);
 
     // ---------- 1) Xúc xắc 3D ----------
-    const dieSize = 0.46;
-    const diceBase = mid.clone().addScaledVector(perp, 2.9);
+    // big geo boards are viewed from further away: scale the 3D dice up so they stay readable
+    const ds = (b.ds = w.overviewDist ? THREE.MathUtils.clamp(w.overviewDist / 70, 1, 2.4) : 1);
+    const dieSize = 0.46 * ds;
+    const diceBase = mid.clone().addScaledVector(perp, 2.9 + (ds - 1) * 1.2);
     const placeDice = (rolls, side, color) =>
       rolls.map((v, j) => {
         const mesh = makeDie(color, dieSize);
-        const land = diceBase.clone().addScaledVector(perp, j * 0.62).addScaledVector(dir, side * 0.42);
-        const from = land.clone().addScaledVector(dir, side * 1.6).add(new THREE.Vector3(0, 0, 0));
+        const land = diceBase.clone().addScaledVector(perp, j * 0.62 * ds).addScaledVector(dir, side * 0.42 * ds);
+        const from = land.clone().addScaledVector(dir, side * 1.6 * ds);
         const yaw = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), Math.random() * Math.PI * 2);
         const die = {
           mesh, value: v, land, from, side,
@@ -252,7 +254,7 @@ export class BattleDirector {
     at(T.resolve, () => {
       const target = winner === 'atk' ? D : A;
       if (w.pixelVfx && conquered) w.pixelVfx.spawn('fire', new THREE.Vector3(target.centroid.x, target.group.position.y + 1.1, target.centroid.z));
-      w.spotlightAction?.(winner === 'def' ? fromId : toId, winner === 'atk' ? 0xfacc15 : 0x38bdf8, false);
+      w.spotlightAction?.(winner === 'def' ? fromId : toId, winner === 'atk' ? 0xfacc15 : 0x38bdf8, false, false);
     });
     at(T.end - 0.2, () => w.releaseTerritories([fromId, toId]));
 
@@ -271,12 +273,12 @@ export class BattleDirector {
       for (const d of b.dice) {
         const t = Math.max(0, b.t - d.delay);
         const m = d.mesh;
-        const gy = b.ground(d.land.x, d.land.z) + 0.23;
+        const gy = b.ground(d.land.x, d.land.z) + 0.23 * (b.ds || 1);
         if (t < landT) {
           // bay vòng cung từ phía phe mình rồi rơi xuống, lăn tròn, xoay dần về mặt đã gieo
           const u = t / landT;
           m.position.lerpVectors(d.from, d.land, easeOut(u));
-          m.position.y = gy + Math.sin(Math.min(1, u * 1.15) * Math.PI) * 2.2 + (1 - u) * 0.6;
+          m.position.y = gy + (Math.sin(Math.min(1, u * 1.15) * Math.PI) * 2.2 + (1 - u) * 0.6) * (b.ds || 1);
           const spinQ = new THREE.Quaternion().setFromAxisAngle(d.spinAxis, d.spin * (1 - u) * (1 - u) * 1.5);
           m.quaternion.copy(spinQ.multiply(d.finalQ.clone()));
           m.quaternion.slerp(d.finalQ, Math.max(0, (u - 0.55) / 0.45));

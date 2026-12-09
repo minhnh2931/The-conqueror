@@ -455,6 +455,10 @@ function showClashBanner({ kind, leftTitle, rightTitle, diceText, resultText, di
     resultEl.classList.remove('pending');
   }
 
+  // Keep the card just above the action bar, whatever height the bar has in this phase
+  const bar = document.querySelector('.action-bar');
+  if (bar) banner.style.bottom = `${Math.round(window.innerHeight - bar.getBoundingClientRect().top + 12)}px`;
+
   // Trigger lại animation đập thẻ bài
   banner.classList.add('hidden');
   void banner.offsetWidth;
@@ -463,7 +467,7 @@ function showClashBanner({ kind, leftTitle, rightTitle, diceText, resultText, di
   clearTimeout(clashHideTimer);
   clashHideTimer = setTimeout(() => {
     banner.classList.add('hidden');
-  }, Math.max(2400, holdMs));
+  }, Math.max(2400, holdMs, revealMs + 2600)); // result line stays readable for at least ~2.5s
 }
 
 // Xúc xắc trên thẻ giao tranh: nhảy số ~0.9s rồi dừng đúng kết quả, sau đó tô thắng/thua từng cặp
@@ -523,7 +527,8 @@ function handleGameEvent(event) {
     const moverColor = PLAYER_COLORS[mover?.colorIndex ?? 0]?.three || 0x38bdf8;
     scene3d.triggerFortifyMarch(event.fromId, event.toId, moverColor);
     scene3d.showTroopGainPopup(event.toId, event.amount || 1);
-    scene3d.spotlightAction(event.toId, 0x38bdf8, true);
+    scene3d.spotlightAction(event.toId, 0x38bdf8, false, false);
+    scene3d.framePair(event.fromId, event.toId);
     showClashBanner({
       kind: 'fortify',
       leftTitle: getTerritoryMeta(event.fromId).name,
@@ -552,7 +557,8 @@ function handleGameEvent(event) {
       defTroopsBefore: event.conquered ? event.defLosses : (toT?.troops ?? 0) + event.defLosses,
     }, curr.isBot && botSpeedMode === '2x' ? 1.8 : 1);
     battleBusyUntil = performance.now() + battleMs;
-    scene3d.spotlightAction(event.toId, 0xf97316, true);
+    scene3d.spotlightAction(event.toId, 0xf97316, false, false);
+    scene3d.framePair(event.fromId, event.toId);
 
     const fromName = getTerritoryMeta(event.fromId).name;
     const toName = getTerritoryMeta(event.toId).name;
@@ -1156,6 +1162,29 @@ document.getElementById('btn-close-units').addEventListener('click', () => {
 document.getElementById('btn-help').addEventListener('click', () => {
   document.getElementById('help-modal').classList.remove('hidden');
 });
+document.getElementById('btn-lobby-rules').addEventListener('click', () => {
+  document.getElementById('help-modal').classList.remove('hidden');
+});
+
+// Side panels can be collapsed to a slim tab; the choice is remembered between visits.
+document.querySelectorAll('.panel-collapse-btn').forEach((btn) => {
+  const panel = document.getElementById(btn.dataset.panel);
+  const key = `skyrisk.collapsed.${btn.dataset.panel}`;
+  const isLeft = btn.dataset.panel === 'players-panel';
+  const apply = (collapsed) => {
+    panel.classList.toggle('collapsed', collapsed);
+    btn.setAttribute('aria-expanded', String(!collapsed));
+    btn.textContent = collapsed === isLeft ? '›' : '‹';
+  };
+  apply(localStorage.getItem(key) === '1');
+  btn.addEventListener('click', () => {
+    soundFX.playClick();
+    const collapsed = !panel.classList.contains('collapsed');
+    localStorage.setItem(key, collapsed ? '1' : '0');
+    apply(collapsed);
+  });
+});
+
 document.getElementById('btn-close-help').addEventListener('click', () => {
   document.getElementById('help-modal').classList.add('hidden');
 });
@@ -1246,9 +1275,44 @@ function renderFlatMinimap(currIdx) {
   svg.innerHTML = '';
 
   const byId = new Map(TERRITORIES.map((t) => [t.id, t]));
+  const geo = MAPS[ACTIVE_MAP_ID]?.geo;
+  // Map địa lý thật lớn hơn khung 100 đơn vị gốc → phóng chấm/chữ theo tỉ lệ
+  const k = geo ? (geo.bounds[1] - geo.bounds[0]) / 100 : 1;
+  if (geo) {
+    const [x0, x1, z0, z1] = geo.bounds;
+    svg.setAttribute('viewBox', `${x0 - 2} ${z0 - 2} ${x1 - x0 + 4} ${z1 - z0 + 4}`);
+    const ringPath = (flat) => {
+      let d = '';
+      for (let i = 0; i < flat.length; i += 2) d += `${i ? 'L' : 'M'}${flat[i]},${flat[i + 1]}`;
+      return d + 'Z';
+    };
+    for (const s of geo.neutral) {
+      const path = document.createElementNS(ns, 'path');
+      path.setAttribute('d', ringPath(s.outer) + s.holes.map(ringPath).join(''));
+      path.setAttribute('fill', '#94a3b8');
+      path.setAttribute('fill-opacity', '0.25');
+      svg.appendChild(path);
+    }
+    const contColor = new Map(CONTINENTS.map((c) => [c.id, c.color]));
+    for (const t of TERRITORIES) {
+      const g = geo.territories[t.id];
+      if (!g) continue;
+      const path = document.createElementNS(ns, 'path');
+      path.setAttribute('d', g.shapes.map((s) => ringPath(s.outer) + s.holes.map(ringPath).join('')).join(''));
+      path.setAttribute('fill', contColor.get(t.continent));
+      path.setAttribute('fill-opacity', '0.35');
+      path.setAttribute('stroke', contColor.get(t.continent));
+      path.setAttribute('stroke-opacity', '0.8');
+      path.setAttribute('stroke-width', String(0.35 * k));
+      path.setAttribute('fill-rule', 'evenodd');
+      svg.appendChild(path);
+    }
+  } else {
+    svg.setAttribute('viewBox', '-50 -42 100 86');
+  }
 
   // 1. Vẽ nền 5 đại lục tự nhiên bất đối xứng (polygon + sông) trên bản đồ phẳng 2D
-  for (const cont of CONTINENTS) {
+  for (const cont of geo ? [] : CONTINENTS) {
     const poly = document.createElementNS(ns, 'polygon');
     poly.setAttribute('points', cont.hull.map(([x, z]) => `${x},${z}`).join(' '));
     poly.setAttribute('fill', cont.color);
@@ -1270,18 +1334,38 @@ function renderFlatMinimap(currIdx) {
   }
 
   // 2. Vẽ 7 cầu Cửa Ngõ màu vàng nối giữa 5 đại lục
-  for (const [aId, bId] of GATE_BRIDGES) {
+  const landLinks = new Set((geo?.landAdjacency || []).map((p) => [...p].sort().join("|")));
+  const links = geo
+    ? TERRITORIES.flatMap((t) => t.neighbors.filter((n) => t.id < n && !landLinks.has([t.id, n].sort().join('|'))).map((n) => [t.id, n]))
+    : GATE_BRIDGES;
+  for (const [aId, bId] of links) {
     const a = byId.get(aId);
     const b = byId.get(bId);
     if (!a || !b) continue;
+    if (geo && Math.abs(a.pos[0] - b.pos[0]) > (geo.bounds[1] - geo.bounds[0]) / 2) continue; // nối vòng qua mép
     const line = document.createElementNS(ns, 'line');
     line.setAttribute('x1', a.pos[0]);
     line.setAttribute('y1', a.pos[2]);
     line.setAttribute('x2', b.pos[0]);
     line.setAttribute('y2', b.pos[2]);
-    line.setAttribute('stroke', '#fbbf24');
-    line.setAttribute('stroke-width', '1.4');
-    line.setAttribute('stroke-dasharray', '2 1.2');
+    const kind = geo ? scene3d.geoLinkKinds?.get([aId, bId].sort().join('|')) ?? 'sea' : 'gate';
+    line.setAttribute('stroke', kind === 'sea' ? '#f8fafc' : kind === 'land' ? '#a16207' : '#fbbf24');
+    line.setAttribute('stroke-width', String(1.4 * (geo ? 0.6 * k : 1)));
+    if (kind === 'sea') {
+      // Sea crossing: dotted wake + a tiny sail at the midpoint
+      line.setAttribute('stroke-linecap', 'round');
+      line.setAttribute('stroke-dasharray', `0 ${1.6 * k}`);
+      svg.appendChild(line);
+      const mx = (a.pos[0] + b.pos[0]) / 2, mz = (a.pos[2] + b.pos[2]) / 2, s = 1.6 * k;
+      const sail = document.createElementNS(ns, 'path');
+      sail.setAttribute('d', `M${mx - s},${mz + s * 0.35}L${mx + s},${mz + s * 0.35}L${mx + s * 0.6},${mz + s * 0.8}L${mx - s * 0.6},${mz + s * 0.8}Z M${mx - s * 0.1},${mz + s * 0.25}L${mx - s * 0.1},${mz - s * 1.1}L${mx + s * 0.8},${mz + s * 0.2}Z`);
+      sail.setAttribute('fill', '#f8fafc');
+      sail.setAttribute('stroke', '#1e3a5f');
+      sail.setAttribute('stroke-width', String(0.2 * k));
+      svg.appendChild(sail);
+      continue;
+    }
+    line.setAttribute('stroke-dasharray', `${2 * k} ${1.2 * k}`);
     svg.appendChild(line);
   }
 
@@ -1301,7 +1385,7 @@ function renderFlatMinimap(currIdx) {
       line.setAttribute('x2', b.pos[0]);
       line.setAttribute('y2', b.pos[2]);
       line.setAttribute('stroke', arrowPair.kind === 'attack' ? '#ef4444' : '#38bdf8');
-      line.setAttribute('stroke-width', '2.2');
+      line.setAttribute('stroke-width', String(2.2 * k));
       svg.appendChild(line);
     }
   }
@@ -1322,18 +1406,18 @@ function renderFlatMinimap(currIdx) {
     const circle = document.createElementNS(ns, 'circle');
     circle.setAttribute('cx', t.pos[0]);
     circle.setAttribute('cy', t.pos[2]);
-    circle.setAttribute('r', isSelected ? '3.4' : '2.7');
+    circle.setAttribute('r', String((isSelected ? 3.4 : 2.7) * k));
     circle.setAttribute('fill', ownerColor);
     circle.setAttribute('stroke', isSelected ? '#fde047' : '#ffffff');
-    circle.setAttribute('stroke-width', isSelected ? '1.1' : '0.5');
+    circle.setAttribute('stroke-width', String((isSelected ? 1.1 : 0.5) * k));
     g.appendChild(circle);
 
     const txt = document.createElementNS(ns, 'text');
     txt.setAttribute('x', t.pos[0]);
-    txt.setAttribute('y', t.pos[2] + 1.0);
+    txt.setAttribute('y', t.pos[2] + 1.0 * k);
     txt.setAttribute('text-anchor', 'middle');
     txt.setAttribute('fill', '#ffffff');
-    txt.setAttribute('font-size', '2.8');
+    txt.setAttribute('font-size', String(2.8 * k));
     txt.setAttribute('font-weight', '800');
     txt.textContent = String(tState.troops);
     g.appendChild(txt);
