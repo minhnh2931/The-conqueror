@@ -112,7 +112,7 @@ export const MAPS = {
         description: 'Nam Mỹ (4 vùng), dễ phòng thủ với chỉ 2 cửa ngõ.',
       },
       {
-        id: 'eu', name: 'Châu Âu', bonus: 4, color: '#93c5fd', biome: 'frost', y: 1.8,
+        id: 'eu', name: 'Châu Âu', bonus: 5, color: '#93c5fd', biome: 'frost', y: 1.8,
         hull: [[-9,-28],[1,-31],[11,-27],[12,-15],[5,-9],[-5,-10],[-11,-18]],
         river: [[-4,-22],[2,-18],[7,-14]],
         description: 'Châu Âu (5 vùng), nằm giữa Bắc Mỹ, Châu Phi và Châu Á.',
@@ -196,7 +196,7 @@ export const MAPS = {
     name: 'Tam Quốc Chí (Ngụy – Thục – Ngô)',
     continents: [
       {
-        id: 'wei', name: 'Bắc Ngụy (Ký – U Châu)', bonus: 5, color: '#60a5fa', biome: 'frost', y: 1.9,
+        id: 'wei', name: 'Bắc Ngụy (Ký – U Châu)', bonus: 4, color: '#60a5fa', biome: 'frost', y: 1.9,
         hull: [[-22,-30],[-6,-34],[15,-34],[30,-27],[26,-16],[10,-15],[-8,-16],[-24,-19]],
         river: [[-16,-22],[0,-21],[16,-22]],
         description: 'Đất căn bản của Tào Ngụy phương Bắc (7 vùng), kỵ binh hùng mạnh.',
@@ -208,19 +208,19 @@ export const MAPS = {
         description: 'Trung tâm thiên hạ (6 vùng) với Hổ Lao Quan & Đồng Quan hiểm yếu.',
       },
       {
-        id: 'shu', name: 'Tây Thục (Ích Châu)', bonus: 6, color: '#4ade80', biome: 'forest', y: 1.6,
+        id: 'shu', name: 'Tây Thục (Ích Châu)', bonus: 7, color: '#4ade80', biome: 'forest', y: 1.6,
         hull: [[-43,-12],[-28,-13],[-22,-2],[-23,14],[-31,26],[-43,22],[-45,6]],
         river: [[-38,-4],[-33,6],[-29,16]],
         description: 'Đất Thục hiểm trở (9 vùng), dễ thủ khó công với ải Kiếm Các.',
       },
       {
-        id: 'jing', name: 'Kinh Châu (Ngã Tư Thiên Hạ)', bonus: 5, color: '#f97316', biome: 'wind', y: 1.3,
+        id: 'jing', name: 'Kinh Châu (Ngã Tư Thiên Hạ)', bonus: 6, color: '#f97316', biome: 'wind', y: 1.3,
         hull: [[-15,12],[4,11],[12,21],[5,32],[-12,33],[-18,22]],
         river: [[-12,18],[-3,21],[7,22]],
         description: 'Binh gia tất tranh (7 vùng) — cửa ngõ nối Thục, Ngụy và Đông Ngô!',
       },
       {
-        id: 'wu', name: 'Đông Ngô (Giang Đông)', bonus: 7, color: '#ef4444', biome: 'coral', y: 1.1,
+        id: 'wu', name: 'Đông Ngô (Giang Đông)', bonus: 8, color: '#ef4444', biome: 'coral', y: 1.1,
         hull: [[18,10],[35,8],[44,17],[42,31],[28,36],[17,28]],
         river: [[22,16],[31,18],[39,21]],
         description: 'Giang Đông phú cường (10 vùng) với sông Trường Giang bảo hộ.',

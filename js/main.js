@@ -455,10 +455,6 @@ function showClashBanner({ kind, leftTitle, rightTitle, diceText, resultText, di
     resultEl.classList.remove('pending');
   }
 
-  // Keep the card just above the action bar, whatever height the bar has in this phase
-  const bar = document.querySelector('.action-bar');
-  if (bar) banner.style.bottom = `${Math.round(window.innerHeight - bar.getBoundingClientRect().top + 12)}px`;
-
   // Trigger lại animation đập thẻ bài
   banner.classList.add('hidden');
   void banner.offsetWidth;

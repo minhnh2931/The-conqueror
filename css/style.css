@@ -787,12 +787,13 @@ button {
 }
 
 /* CARD-SLAM CLASH BANNER */
-/* Sits just above the action bar so the fight in the middle of the screen stays visible */
+/* Bottom-right corner at 75% size, out of the way of the fight in the middle of the screen */
 .clash-banner {
   position: fixed;
-  bottom: 104px;
-  left: 50%;
-  transform: translateX(-50%);
+  right: 12px;
+  bottom: 12px;
+  transform: scale(0.75);
+  transform-origin: bottom right;
   z-index: 40;
   pointer-events: none;
 }
@@ -1249,4 +1250,24 @@ button {
   display: flex;
   flex-direction: column;
   gap: 6px;
+}
+
+/* Links inspector + combat log share the log panel without spilling out of it */
+.log-panel .panel-body {
+  overflow: hidden;
+}
+.log-panel .links-inspector:not(.hidden) {
+  flex: 0 1 auto;
+  min-height: 0;
+  max-height: 60%;
+  display: flex;
+  flex-direction: column;
+}
+.log-panel .inspector-links {
+  flex: 1 1 auto;
+  min-height: 0;
+  max-height: none;
+}
+.log-panel #combat-log {
+  min-height: 48px;
 }
