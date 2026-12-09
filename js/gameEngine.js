@@ -12,6 +12,35 @@ function shuffle(arr) {
   return copy;
 }
 
+// Exact per-roll outcome odds: [P(def loses all), P(split 1-1), P(atk loses all)] keyed by `${atkDice}${defDice}`
+const ROLL_ODDS = {
+  32: [2890 / 7776, 2611 / 7776, 2275 / 7776],
+  31: [855 / 1296, 0, 441 / 1296],
+  22: [295 / 1296, 420 / 1296, 581 / 1296],
+  21: [125 / 216, 0, 91 / 216],
+  12: [55 / 216, 0, 161 / 216],
+  11: [15 / 36, 0, 21 / 36],
+};
+const chanceMemo = new Map();
+
+// Chance to conquer when attacking with max dice until the target falls or only 1 troop is left
+export function conquestChance(atkTroops, defTroops) {
+  if (defTroops <= 0) return 1;
+  if (atkTroops <= 1) return 0;
+  const key = atkTroops * 1000 + defTroops;
+  if (chanceMemo.has(key)) return chanceMemo.get(key);
+  const a = Math.min(3, atkTroops - 1);
+  const d = Math.min(2, defTroops);
+  const [win, split, lose] = ROLL_ODDS[`${a}${d}`];
+  const lost = Math.min(a, d); // troops removed in total by one roll
+  const p =
+    win * conquestChance(atkTroops, defTroops - lost) +
+    split * conquestChance(atkTroops - 1, defTroops - 1) +
+    lose * conquestChance(atkTroops - lost, defTroops);
+  chanceMemo.set(key, p);
+  return p;
+}
+
 export function getTerritoryMeta(id) {
   return TERRITORIES.find((t) => t.id === id);
 }

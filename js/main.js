@@ -7,7 +7,15 @@ import {
   getConnectedOwnedTerritories,
   getTradeBonus,
   isValidCardSet,
+  conquestChance,
 } from './gameEngine.js';
+
+// Small coloured badge with the chance to take a territory if the attack is pushed to the end
+function oddsBadge(atkTroops, defTroops) {
+  const pct = Math.round(conquestChance(atkTroops, defTroops) * 100);
+  const tone = pct >= 65 ? 'good' : pct >= 35 ? 'mid' : 'bad';
+  return `<span class="odds-badge ${tone}" title="Tỉ lệ chiếm được nếu đánh tới cùng">${pct}%</span>`;
+}
 import { computeNextBotAction } from './ai.js';
 import { P2PNetwork } from './network.js';
 import { soundFX } from './sound.js';
@@ -812,7 +820,8 @@ function refreshUI() {
       const fromTroops = gameState.territories[selectedTerritoryId].troops;
       const maxDice = Math.min(3, fromTroops - 1);
       selectedDiceCount = Math.min(selectedDiceCount, maxDice);
-      atkInfo.textContent = `${getTerritoryMeta(selectedTerritoryId).name} (${fromTroops}) ⚔️ ${getTerritoryMeta(targetTerritoryId).name} (${gameState.territories[targetTerritoryId].troops})`;
+      const defTroops = gameState.territories[targetTerritoryId].troops;
+      atkInfo.innerHTML = `${getTerritoryMeta(selectedTerritoryId).name} (${fromTroops}) ⚔️ ${getTerritoryMeta(targetTerritoryId).name} (${defTroops}) · Tỉ lệ chiếm ${oddsBadge(fromTroops, defTroops)}`;
       diceSel.classList.remove('hidden');
       document.querySelectorAll('.dice-btn').forEach((b) => {
         const d = parseInt(b.dataset.dice, 10);
@@ -1089,7 +1098,7 @@ function renderOwnedIslandsAndLinks(currIdx, myTurn) {
     let actionHtml = '';
     if (myTurn && gameState.phase === 'ATTACK' && isEnemy && selState.troops >= 2) {
       const isTarget = targetTerritoryId === nId;
-      actionHtml = `<button class="btn-danger btn-sm" data-atk="${nId}">${isTarget ? '✓ Đã chọn' : '⚔️ Công'}</button>`;
+      actionHtml = `<div style="display:flex;align-items:center;gap:6px;">${oddsBadge(selState.troops, nState.troops)}<button class="btn-danger btn-sm" data-atk="${nId}">${isTarget ? '✓ Đã chọn' : '⚔️ Công'}</button></div>`;
     } else if (myTurn && gameState.phase === 'FORTIFY' && !isEnemy && selState.troops >= 2) {
       actionHtml = `<button class="btn-secondary btn-sm" data-fort="${nId}">🚚 Điều</button>`;
     }

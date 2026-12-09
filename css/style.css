@@ -1271,3 +1271,18 @@ button {
 .log-panel #combat-log {
   min-height: 48px;
 }
+
+/* Conquest chance badge (attack bar + links inspector) */
+.odds-badge {
+  display: inline-block;
+  min-width: 40px;
+  padding: 2px 7px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 800;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+.odds-badge.good { background: rgba(34, 197, 94, 0.2); color: #86efac; border: 1px solid rgba(34, 197, 94, 0.5); }
+.odds-badge.mid { background: rgba(250, 204, 21, 0.16); color: #fde68a; border: 1px solid rgba(250, 204, 21, 0.45); }
+.odds-badge.bad { background: rgba(239, 68, 68, 0.18); color: #fca5a5; border: 1px solid rgba(239, 68, 68, 0.5); }

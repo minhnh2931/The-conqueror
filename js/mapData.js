@@ -112,7 +112,7 @@ export const MAPS = {
         description: 'Nam Mỹ (4 vùng), dễ phòng thủ với chỉ 2 cửa ngõ.',
       },
       {
-        id: 'eu', name: 'Châu Âu', bonus: 5, color: '#93c5fd', biome: 'frost', y: 1.8,
+        id: 'eu', name: 'Châu Âu', bonus: 4, color: '#93c5fd', biome: 'frost', y: 1.8,
         hull: [[-9,-28],[1,-31],[11,-27],[12,-15],[5,-9],[-5,-10],[-11,-18]],
         river: [[-4,-22],[2,-18],[7,-14]],
         description: 'Châu Âu (5 vùng), nằm giữa Bắc Mỹ, Châu Phi và Châu Á.',
@@ -202,7 +202,7 @@ export const MAPS = {
         description: 'Đất căn bản của Tào Ngụy phương Bắc (7 vùng), kỵ binh hùng mạnh.',
       },
       {
-        id: 'zhongyuan', name: 'Trung Nguyên (Lạc Dương)', bonus: 5, color: '#fbbf24', biome: 'aether', y: 2.1,
+        id: 'zhongyuan', name: 'Trung Nguyên (Lạc Dương)', bonus: 6, color: '#fbbf24', biome: 'aether', y: 2.1,
         hull: [[-16,-11],[4,-12],[22,-10],[25,0],[16,7],[-4,7],[-18,2]],
         river: [[-14,-6],[2,-5],[18,-4]],
         description: 'Trung tâm thiên hạ (6 vùng) với Hổ Lao Quan & Đồng Quan hiểm yếu.',
@@ -214,13 +214,13 @@ export const MAPS = {
         description: 'Đất Thục hiểm trở (9 vùng), dễ thủ khó công với ải Kiếm Các.',
       },
       {
-        id: 'jing', name: 'Kinh Châu (Ngã Tư Thiên Hạ)', bonus: 6, color: '#f97316', biome: 'wind', y: 1.3,
+        id: 'jing', name: 'Kinh Châu (Ngã Tư Thiên Hạ)', bonus: 7, color: '#f97316', biome: 'wind', y: 1.3,
         hull: [[-15,12],[4,11],[12,21],[5,32],[-12,33],[-18,22]],
         river: [[-12,18],[-3,21],[7,22]],
         description: 'Binh gia tất tranh (7 vùng) — cửa ngõ nối Thục, Ngụy và Đông Ngô!',
       },
       {
-        id: 'wu', name: 'Đông Ngô (Giang Đông)', bonus: 8, color: '#ef4444', biome: 'coral', y: 1.1,
+        id: 'wu', name: 'Đông Ngô (Giang Đông)', bonus: 9, color: '#ef4444', biome: 'coral', y: 1.1,
         hull: [[18,10],[35,8],[44,17],[42,31],[28,36],[17,28]],
         river: [[22,16],[31,18],[39,21]],
         description: 'Giang Đông phú cường (10 vùng) với sông Trường Giang bảo hộ.',
