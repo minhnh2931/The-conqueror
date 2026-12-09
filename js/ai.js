@@ -243,12 +243,19 @@ function hardAction(state, botIndex) {
       for (const id of owned) {
         const enemies = enemyNeighbors(state, id, botIndex);
         if (!enemies.length) continue;
+        // Scale-free scoring: odds of the best follow-up attack, plus guarding a continent already owned
+        const own = state.territories[id].troops + state.reinforcementsLeft;
+        let score = 0;
+        for (const n of enemies) {
+          let value = 1;
+          if (continentOf(n) === target) value += 1.5;
+          if (completesContinent(state, botIndex, n)) value += 3;
+          if (breaksEnemyContinent(state, n)) value += 2;
+          score = Math.max(score, conquestChance(own, state.territories[n].troops) * value);
+        }
         const cid = continentOf(id);
         const heldCont = TERRITORIES.every((t) => t.continent !== cid || state.territories[t.id].owner === botIndex);
-        let score = threat(state, id, botIndex) * 0.4;
-        if (heldCont) score += 6 + threat(state, id, botIndex) * 0.6; // guard a continent already owned
-        if (enemies.some((n) => continentOf(n) === target)) score += 8; // springboard into the target continent
-        score += Math.max(...enemies.map((n) => (continentOf(n) === target ? 4 : 0) - state.territories[n].troops * 0.3));
+        if (heldCont) score += 1.5 + Math.min(2, Math.max(0, threat(state, id, botIndex)) / (own + 1));
         if (score > bestScore) {
           bestScore = score;
           bestId = id;

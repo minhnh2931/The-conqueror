@@ -1,4 +1,3 @@
-import { GEO_MAPS } from './geoMaps.js';
 /**
  * SkyRisk 3D — Hệ thống 3 Bản Đồ Chiến Thuật 3D:
  *  1. 'sky'            : Quần Đảo Bay (5 Đại Lục, 30 vùng)
@@ -279,14 +278,73 @@ export const MAPS = {
       ['tk_xuchang','tk_hefei'], ['tk_xuzhou','tk_hefei'], ['tk_chibi','tk_chaisang'],
     ],
   },
+
+  // ================== MAP 4: CHÂU ÂU (VÁN NHANH — 5 VÙNG LỚN, 24 VÙNG) ==================
+  europe: {
+    id: 'europe',
+    name: 'Châu Âu (Ván Nhanh)',
+    continents: [
+      { id: 'west', name: 'Tây Âu', bonus: 3, color: '#60a5fa', biome: 'forest', y: 0, hull: [], description: 'Tây Âu (5 vùng): Iberia, Pháp, Benelux, Anh và Ireland.' },
+      { id: 'north', name: 'Bắc Âu', bonus: 4, color: '#a5f3fc', biome: 'frost', y: 0, hull: [], description: 'Bắc Âu (6 vùng): bán đảo Scandinavia, Iceland và vùng Baltic.' },
+      { id: 'central', name: 'Trung Âu', bonus: 5, color: '#fbbf24', biome: 'wind', y: 0, hull: [], description: 'Trung Âu (5 vùng): ngã tư của lục địa, giáp mọi vùng lớn.' },
+      { id: 'south', name: 'Nam Âu', bonus: 2, color: '#f97316', biome: 'coral', y: 0, hull: [], description: 'Nam Âu (4 vùng): Ý và bán đảo Balkan.' },
+      { id: 'east', name: 'Đông Âu', bonus: 4, color: '#4ade80', biome: 'forest', y: 0, hull: [], description: 'Đông Âu (4 vùng): đồng bằng rộng từ Romania tới Nga.' },
+    ],
+    territories: [
+      { id: 'eur_iberia', name: 'Iberia', continent: 'west', biome: 'coral', pos: [0,0,0], neighbors: [] },
+      { id: 'eur_france', name: 'Pháp', continent: 'west', biome: 'forest', pos: [0,0,0], neighbors: [] },
+      { id: 'eur_benelux', name: 'Benelux', continent: 'west', biome: 'wind', pos: [0,0,0], neighbors: [] },
+      { id: 'eur_britain', name: 'Anh Quốc', continent: 'west', biome: 'forest', pos: [0,0,0], neighbors: ['eur_france','eur_benelux','eur_ireland','eur_iceland'] },
+      { id: 'eur_ireland', name: 'Ireland', continent: 'west', biome: 'forest', pos: [0,0,0], neighbors: ['eur_britain'] },
+      { id: 'eur_iceland', name: 'Iceland', continent: 'north', biome: 'frost', pos: [0,0,0], neighbors: ['eur_britain','eur_norway'] },
+      { id: 'eur_norway', name: 'Na Uy', continent: 'north', biome: 'frost', pos: [0,0,0], neighbors: ['eur_iceland','eur_denmark'] },
+      { id: 'eur_sweden', name: 'Thụy Điển', continent: 'north', biome: 'frost', pos: [0,0,0], neighbors: ['eur_denmark','eur_finland','eur_baltic'] },
+      { id: 'eur_finland', name: 'Phần Lan', continent: 'north', biome: 'frost', pos: [0,0,0], neighbors: ['eur_sweden','eur_baltic'] },
+      { id: 'eur_denmark', name: 'Đan Mạch', continent: 'north', biome: 'wind', pos: [0,0,0], neighbors: ['eur_norway','eur_sweden'] },
+      { id: 'eur_baltic', name: 'Baltic', continent: 'north', biome: 'forest', pos: [0,0,0], neighbors: ['eur_sweden','eur_finland'] },
+      { id: 'eur_germany', name: 'Đức', continent: 'central', biome: 'forest', pos: [0,0,0], neighbors: [] },
+      { id: 'eur_alps', name: 'Thụy Sĩ – Áo', continent: 'central', biome: 'frost', pos: [0,0,0], neighbors: [] },
+      { id: 'eur_poland', name: 'Ba Lan', continent: 'central', biome: 'wind', pos: [0,0,0], neighbors: [] },
+      { id: 'eur_czech', name: 'Séc – Slovakia', continent: 'central', biome: 'forest', pos: [0,0,0], neighbors: [] },
+      { id: 'eur_hungary', name: 'Hungary – Croatia', continent: 'central', biome: 'wind', pos: [0,0,0], neighbors: [] },
+      { id: 'eur_italy', name: 'Ý', continent: 'south', biome: 'coral', pos: [0,0,0], neighbors: ['eur_greece'] },
+      { id: 'eur_balkan', name: 'Balkan', continent: 'south', biome: 'forest', pos: [0,0,0], neighbors: [] },
+      { id: 'eur_greece', name: 'Hy Lạp – Albania', continent: 'south', biome: 'coral', pos: [0,0,0], neighbors: ['eur_italy'] },
+      { id: 'eur_bulgaria', name: 'Bulgaria', continent: 'south', biome: 'wind', pos: [0,0,0], neighbors: [] },
+      { id: 'eur_romania', name: 'Romania – Moldova', continent: 'east', biome: 'forest', pos: [0,0,0], neighbors: [] },
+      { id: 'eur_ukraine', name: 'Ukraina', continent: 'east', biome: 'wind', pos: [0,0,0], neighbors: [] },
+      { id: 'eur_belarus', name: 'Belarus', continent: 'east', biome: 'forest', pos: [0,0,0], neighbors: [] },
+      { id: 'eur_russia', name: 'Nga (phía Tây)', continent: 'east', biome: 'frost', pos: [0,0,0], neighbors: [] },
+    ],
+    gateBridges: [],
+  },
 };
 
-// Bản đồ địa lý thật (Thế Giới, Tam Quốc): toạ độ vùng theo dữ liệu Natural Earth, mặt đất phẳng một độ cao,
-// và hai vùng có chung biên giới thật thì nối nhau (giữ nguyên các đường biển cũ).
+// Bản đồ địa lý thật (Thế Giới, Tam Quốc, Châu Âu): toạ độ vùng theo dữ liệu Natural Earth, mặt đất phẳng một độ cao,
+// hai vùng có chung biên giới thật thì nối nhau. Dữ liệu mỗi map nằm ở js/geo/<id>.js và chỉ tải khi cần.
 export const GEO_LAND_Y = 0;
-for (const [mapId, geo] of Object.entries(GEO_MAPS)) {
-  const m = MAPS[mapId];
-  if (!m) continue;
+export const GEO_MAP_IDS = ['world', 'three_kingdoms', 'europe'];
+
+function linkBothWays(m) {
+  const byId = new Map(m.territories.map((t) => [t.id, t]));
+  for (const t of m.territories) {
+    for (const nId of t.neighbors) {
+      const n = byId.get(nId);
+      if (n && !n.neighbors.includes(t.id)) n.neighbors.push(t.id);
+    }
+  }
+}
+
+function insideFlat(flat, x, z) {
+  let inside = false;
+  for (let i = 0, j = flat.length - 2; i < flat.length; j = i, i += 2) {
+    const ax = flat[i], az = flat[i + 1], bx = flat[j], bz = flat[j + 1];
+    if ((az > z) !== (bz > z) && x < ((bx - ax) * (z - az)) / (bz - az) + ax) inside = !inside;
+  }
+  return inside;
+}
+
+function applyGeo(m, geo) {
   m.geo = geo;
   m.continents.forEach((c) => { c.y = GEO_LAND_Y; });
   const byId = new Map(m.territories.map((t) => [t.id, t]));
@@ -298,37 +356,13 @@ for (const [mapId, geo] of Object.entries(GEO_MAPS)) {
     const ta = byId.get(a);
     if (ta && byId.has(b) && !ta.neighbors.includes(b)) ta.neighbors.push(b);
   }
-}
-
-// Đảm bảo mọi cạnh nối đối xứng hai chiều trên cả 3 bản đồ
-Object.values(MAPS).forEach((m) => {
-  const byId = new Map(m.territories.map((t) => [t.id, t]));
-  for (const t of m.territories) {
-    for (const nId of t.neighbors) {
-      const n = byId.get(nId);
-      if (n && !n.neighbors.includes(t.id)) n.neighbors.push(t.id);
-    }
-  }
-});
-
-// Geo maps: a link between two territories without a shared border is only kept
-// when it crosses the sea (drawn as a ferry route). Links running purely over land are dropped.
-function insideFlat(flat, x, z) {
-  let inside = false;
-  for (let i = 0, j = flat.length - 2; i < flat.length; j = i, i += 2) {
-    const ax = flat[i], az = flat[i + 1], bx = flat[j], bz = flat[j + 1];
-    if ((az > z) !== (bz > z) && x < ((bx - ax) * (z - az)) / (bz - az) + ax) inside = !inside;
-  }
-  return inside;
-}
-for (const [mapId, geo] of Object.entries(GEO_MAPS)) {
-  const m = MAPS[mapId];
-  if (!m) continue;
+  linkBothWays(m);
+  // A link between two territories without a shared border is only kept when it crosses the sea
+  // (drawn as a ferry route). Links running purely over land are dropped.
   const rings = [...Object.values(geo.territories).flatMap((g) => g.shapes), ...geo.neutral].map((s) => s.outer);
   const isLand = (x, z) => rings.some((r) => insideFlat(r, x, z));
   const land = new Set(geo.landAdjacency.map((p) => [...p].sort().join('|')));
   const halfW = (geo.bounds[1] - geo.bounds[0]) / 2;
-  const byId = new Map(m.territories.map((t) => [t.id, t]));
   for (const t of m.territories) {
     t.neighbors = t.neighbors.filter((nId) => {
       const n = byId.get(nId);
@@ -341,6 +375,21 @@ for (const [mapId, geo] of Object.entries(GEO_MAPS)) {
     });
   }
 }
+
+// Load a geo map's data on first use (no-op for the floating-islands map or once loaded)
+const geoLoading = {};
+export function loadMapGeo(mapId) {
+  const m = MAPS[mapId];
+  if (!m || m.geo || !GEO_MAP_IDS.includes(mapId)) return Promise.resolve(m);
+  geoLoading[mapId] ??= import(`./geo/${mapId}.js`).then((mod) => {
+    applyGeo(m, mod.default);
+    return m;
+  });
+  return geoLoading[mapId];
+}
+
+// Đảm bảo mọi cạnh nối đối xứng hai chiều trên mọi bản đồ
+Object.values(MAPS).forEach(linkBothWays);
 
 // Export mảng live thay đổi theo bản đồ đang chọn (tương thích hoàn toàn với engine & AI!)
 export let ACTIVE_MAP_ID = 'sky';

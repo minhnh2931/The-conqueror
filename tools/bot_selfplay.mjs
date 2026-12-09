@@ -1,8 +1,9 @@
 // Bot self-play stats per continent: node tools/bot_selfplay.mjs <mapId> [games]
-import { setActiveMap, CONTINENTS, TERRITORIES } from '../js/mapData.js';
+import { loadMapGeo, setActiveMap, CONTINENTS, TERRITORIES } from '../js/mapData.js';
 import { createInitialGameState, applyGameAction } from '../js/gameEngine.js';
 import { computeNextBotAction } from '../js/ai.js';
 const mapId = process.argv[2], N = +process.argv[3] || 200;
+await loadMapGeo(mapId);
 setActiveMap(mapId);
 const conts = CONTINENTS.map(c => ({ ...c, ids: TERRITORIES.filter(t => t.continent === c.id).map(t => t.id) }));
 const st = Object.fromEntries(conts.map(c => [c.id, { held: 0, caps: 0, keptTurns: 0, winnerHeld: 0 }]));

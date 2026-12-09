@@ -1,4 +1,4 @@
-import { PLAYER_COLORS, CONTINENTS, TERRITORIES, GATE_BRIDGES, MAPS, ACTIVE_MAP_ID, setActiveMap } from './mapData.js';
+import { PLAYER_COLORS, CONTINENTS, TERRITORIES, GATE_BRIDGES, MAPS, ACTIVE_MAP_ID, setActiveMap, loadMapGeo } from './mapData.js';
 import { IslandScene3D, UnitShowcase3D } from './scene3d.js';
 import {
   createInitialGameState,
@@ -81,10 +81,20 @@ document.querySelectorAll('.tab-btn').forEach((btn) => {
   });
 });
 
-// Đổi bản đồ xem trước ngay ngoài sảnh khi chọn dropdown
-function previewMapChoice(mapId) {
+// Load a map's geography if needed, then make it the active board
+let mapRequest = 0;
+async function switchMap(mapId) {
+  const ticket = ++mapRequest;
+  await loadMapGeo(mapId);
+  if (ticket !== mapRequest) return false; // a newer choice came in while loading
   setActiveMap(mapId);
   scene3d.rebuildMap();
+  return true;
+}
+
+// Đổi bản đồ xem trước ngay ngoài sảnh khi chọn dropdown
+async function previewMapChoice(mapId) {
+  if (!(await switchMap(mapId))) return;
   scene3d.syncState(
     createInitialGameState([
       { id: 'p0', name: 'Đỏ', colorIndex: 0, isBot: true },
@@ -113,7 +123,7 @@ soloModeSelect.addEventListener('change', () => {
   soloHumanRow.classList.toggle('hidden', soloModeSelect.value !== 'passplay');
 });
 
-document.getElementById('btn-start-solo').addEventListener('click', () => {
+document.getElementById('btn-start-solo').addEventListener('click', async () => {
   soundFX.playClick();
   const totalCount = parseInt(document.getElementById('solo-player-count').value, 10);
   const baseName = document.getElementById('solo-player-name').value.trim() || 'Chỉ Huy 1';
@@ -135,8 +145,8 @@ document.getElementById('btn-start-solo').addEventListener('click', () => {
     });
   }
   const mapId = soloMapSelect.value || 'sky';
-  setActiveMap(mapId);
-  scene3d.rebuildMap();
+  await switchMap(mapId);
+  cardModeChoice = document.getElementById('solo-card-mode').value;
   startNewGame(withBotLevel(configs, document.getElementById('solo-bot-level').value));
 });
 
@@ -144,6 +154,15 @@ document.getElementById('btn-start-solo').addEventListener('click', () => {
 function withBotLevel(configs, level) {
   localStorage.setItem('skyrisk.botLevel', level);
   return configs.map((c) => (c.isBot ? { ...c, botLevel: level } : c));
+}
+let cardModeChoice = 'escalating';
+for (const id of ['solo-card-mode', 'host-card-mode']) {
+  const sel = document.getElementById(id);
+  sel.value = localStorage.getItem('skyrisk.cardMode') || 'escalating';
+  sel.addEventListener('change', () => {
+    localStorage.setItem('skyrisk.cardMode', sel.value);
+    for (const other of ['solo-card-mode', 'host-card-mode']) document.getElementById(other).value = sel.value;
+  });
 }
 for (const id of ['solo-bot-level', 'host-bot-level']) {
   const sel = document.getElementById(id);
@@ -241,12 +260,12 @@ document.getElementById('btn-cancel-host').addEventListener('click', () => {
   document.getElementById('host-setup-step').classList.remove('hidden');
 });
 
-document.getElementById('btn-start-online').addEventListener('click', () => {
+document.getElementById('btn-start-online').addEventListener('click', async () => {
   if (hostSlots.length < 2) return alert('Cần ít nhất 2 phe để bắt đầu!');
   soundFX.playTurn();
   const mapId = hostMapSelect.value || 'sky';
-  setActiveMap(mapId);
-  scene3d.rebuildMap();
+  await switchMap(mapId);
+  cardModeChoice = document.getElementById('host-card-mode').value;
   startNewGame(withBotLevel(hostSlots, document.getElementById('host-bot-level').value));
   net.broadcastState(gameState, null);
 });
@@ -321,17 +340,19 @@ net.onClientAction = (peerId, action) => {
   executeAndBroadcast(gameState.currentPlayerIndex, action);
 };
 
+// State syncs are applied in order, even when the first one has to download its map
+let syncChain = Promise.resolve();
 net.onStateSync = (newState, event) => {
-  if (newState.mapId && newState.mapId !== ACTIVE_MAP_ID) {
-    setActiveMap(newState.mapId);
-    scene3d.rebuildMap();
-  }
+  syncChain = syncChain.then(() => applyStateSync(newState, event));
+};
+async function applyStateSync(newState, event) {
+  if (newState.mapId && newState.mapId !== ACTIVE_MAP_ID) await switchMap(newState.mapId);
   gameState = newState;
   lobbyOverlay.classList.remove('active');
   gameHud.classList.remove('hidden');
   handleGameEvent(event);
   refreshUI();
-};
+}
 
 net.onError = (msg) => {
   console.warn('P2P:', msg);
@@ -346,9 +367,55 @@ if (roomParam) {
 }
 
 // ================== GAME FLOW ==================
+// ---------- Save / resume (offline modes only) ----------
+const SAVE_KEY = 'skyrisk.save.v1';
+
+function saveGame() {
+  if (!gameState || (mode !== 'solo' && mode !== 'passplay')) return;
+  try {
+    if (gameState.phase === 'GAME_OVER') localStorage.removeItem(SAVE_KEY);
+    else localStorage.setItem(SAVE_KEY, JSON.stringify({ mode, savedAt: Date.now(), state: gameState }));
+  } catch {
+    // storage full or blocked: playing on without a save is fine
+  }
+}
+
+function readSave() {
+  try {
+    const save = JSON.parse(localStorage.getItem(SAVE_KEY) || 'null');
+    return save && MAPS[save.state?.mapId] ? save : null;
+  } catch {
+    return null;
+  }
+}
+
+function updateResumeButton() {
+  const btn = document.getElementById('btn-resume-game');
+  const save = readSave();
+  btn.classList.toggle('hidden', !save);
+  if (!save) return;
+  const when = new Date(save.savedAt).toLocaleString('vi-VN', { hour: '2-digit', minute: '2-digit', day: '2-digit', month: '2-digit' });
+  btn.textContent = `▶ Tiếp tục ván đã lưu · ${MAPS[save.state.mapId].name.split('(')[0].trim()} · Lượt ${save.state.turn} · ${when}`;
+}
+
+document.getElementById('btn-resume-game').addEventListener('click', async () => {
+  const save = readSave();
+  if (!save) return updateResumeButton();
+  soundFX.playClick();
+  mode = save.mode;
+  await switchMap(save.state.mapId);
+  enterGame(save.state);
+});
+updateResumeButton();
+
 function startNewGame(playerConfigs) {
+  enterGame(createInitialGameState(playerConfigs, { cardMode: cardModeChoice }));
+}
+
+function enterGame(state) {
   clearTimeout(botTimer);
-  gameState = createInitialGameState(playerConfigs);
+  gameState = state;
+  saveGame();
   selectedTerritoryId = null;
   targetTerritoryId = null;
   selectedCardIndices.clear();
@@ -423,6 +490,7 @@ function executeAndBroadcast(playerIndex, action) {
   }
   handleGameEvent(res.event || null);
   refreshUI();
+  saveGame();
   scheduleBotIfNeeded();
 }
 
@@ -594,9 +662,11 @@ function handleGameEvent(event) {
       dice: battleMs > 0 ? { atkRolls: event.atkRolls, defRolls: event.defRolls } : null,
       holdMs: battleMs,
       revealMs,
-      resultText: event.conquered
-        ? `👑 CHIẾM ĐẤT THÀNH CÔNG! (Công -${event.atkLosses}, Thủ -${event.defLosses})`
-        : `💥 Công mất ${event.atkLosses} quân — Thủ mất ${event.defLosses} quân`,
+      resultText:
+        (event.blitz ? `⚡ ${event.rounds} lượt · ` : '') +
+        (event.conquered
+          ? `👑 CHIẾM ĐẤT THÀNH CÔNG! (Công -${event.atkLosses}, Thủ -${event.defLosses})`
+          : `💥 Công mất ${event.atkLosses} quân — Thủ mất ${event.defLosses} quân`),
     });
 
     if (event.conquered) {
@@ -897,6 +967,11 @@ document.getElementById('btn-execute-attack').addEventListener('click', () => {
   });
 });
 
+document.getElementById('btn-blitz-attack').addEventListener('click', () => {
+  if (!selectedTerritoryId || !targetTerritoryId) return;
+  dispatchAction({ type: 'BLITZ', fromId: selectedTerritoryId, toId: targetTerritoryId });
+});
+
 document.getElementById('fortify-range').addEventListener('input', (e) => {
   document.getElementById('fortify-amount-val').textContent = e.target.value;
 });
@@ -984,8 +1059,10 @@ document.getElementById('btn-cards').addEventListener('click', () => {
 
 function renderCardsModal() {
   const currPlayer = gameState.players[gameState.currentPlayerIndex];
-  const bonus = getTradeBonus(gameState.tradeCount);
-  document.getElementById('next-trade-bonus').textContent = `+${bonus}`;
+  const fixed = gameState.cardMode === 'fixed';
+  document.getElementById('next-trade-bonus').textContent = fixed
+    ? 'cố định: 3 Bộ binh +4, 3 Kỵ binh +6, 3 Pháo binh +8, 3 loại khác nhau +10'
+    : `+${getTradeBonus(gameState.tradeCount)}`;
 
   const grid = document.getElementById('cards-grid');
   grid.innerHTML = '';
@@ -1015,6 +1092,7 @@ function renderCardsModal() {
     selectedCardIndices.size === 3 &&
     isValidCardSet(chosen);
   tradeBtn.disabled = !valid;
+  const bonus = fixed ? (valid ? getTradeBonus(0, chosen, 'fixed') : '?') : getTradeBonus(gameState.tradeCount);
   tradeBtn.textContent = `Đổi Bộ Thẻ (+${bonus} Quân)`;
 }
 
@@ -1032,23 +1110,47 @@ document.getElementById('btn-close-cards').addEventListener('click', () => {
 document.getElementById('btn-continents').addEventListener('click', () => {
   const list = document.getElementById('continents-list');
   list.innerHTML = '';
+  // Whose holdings to count: this device's player online; offline the current human, else the first human
+  let me = -1;
+  if (gameState) {
+    const ps = gameState.players;
+    if (mode.startsWith('online')) me = ps.findIndex((p) => p.peerId === myPeerId);
+    else me = ps[gameState.currentPlayerIndex].isBot ? ps.findIndex((p) => !p.isBot) : gameState.currentPlayerIndex;
+  }
   CONTINENTS.forEach((c) => {
-    const count = TERRITORIES.filter((t) => t.continent === c.id).length;
+    const ids = TERRITORIES.filter((t) => t.continent === c.id).map((t) => t.id);
+    const mine = gameState && me >= 0 ? ids.filter((id) => gameState.territories[id].owner === me).length : 0;
     const div = document.createElement('div');
     div.className = 'continent-item';
+    div.tabIndex = 0;
     div.innerHTML = `
       <div>
         <span class="color-dot" style="background:${c.color};margin-right:6px;"></span>
-        <strong>${c.name}</strong> <span style="color:#94a3b8;font-size:11.5px;">(${count} đảo)</span>
+        <strong>${c.name}</strong> <span style="color:#94a3b8;font-size:11.5px;">(${ids.length} vùng · bạn giữ ${mine}/${ids.length})</span>
       </div>
       <strong style="color:#fbbf24">+${c.bonus} quân/lượt</strong>
     `;
+    // Hover / focus a row: glow that continent on the map and let the map show through the modal
+    const on = () => {
+      scene3d.setFocusIds(ids);
+      document.getElementById('continents-modal').classList.add('peek');
+    };
+    const off = () => {
+      scene3d.setFocusIds([]);
+      document.getElementById('continents-modal').classList.remove('peek');
+    };
+    div.addEventListener('mouseenter', on);
+    div.addEventListener('focus', on);
+    div.addEventListener('mouseleave', off);
+    div.addEventListener('blur', off);
     list.appendChild(div);
   });
   document.getElementById('continents-modal').classList.remove('hidden');
 });
 
 document.getElementById('btn-close-continents').addEventListener('click', () => {
+  scene3d.setFocusIds([]);
+  document.getElementById('continents-modal').classList.remove('peek');
   document.getElementById('continents-modal').classList.add('hidden');
 });
 
@@ -1220,6 +1322,7 @@ function returnToLobby() {
   document.getElementById('gameover-modal').classList.add('hidden');
   gameHud.classList.add('hidden');
   lobbyOverlay.classList.add('active');
+  updateResumeButton();
 }
 
 document.getElementById('btn-leave-game').addEventListener('click', () => {

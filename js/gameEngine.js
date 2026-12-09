@@ -21,22 +21,16 @@ const ROLL_ODDS = {
   12: [55 / 216, 0, 161 / 216],
   11: [15 / 36, 0, 21 / 36],
 };
-const chanceMemo = new Map();
+let chanceGrid = null; // chanceGrid[a][d], grown by doubling when a bigger fight is asked for
+let gridA = 0;
+let gridD = 0;
 
-// Chance to conquer when attacking with max dice until the target falls or only 1 troop is left.
-// Filled bottom-up (no recursion) so huge stacks cannot overflow the call stack.
-export function conquestChance(atkTroops, defTroops) {
-  if (defTroops <= 0) return 1;
-  if (atkTroops <= 1) return 0;
-  const A = Math.min(atkTroops, 400);
-  const D = Math.min(defTroops, 400);
-  const key = A * 1000 + D;
-  if (chanceMemo.has(key)) return chanceMemo.get(key);
+function buildChanceGrid(A, D) {
   const P = Array.from({ length: A + 1 }, () => new Float64Array(D + 1));
   for (let a = 0; a <= A; a++) {
     P[a][0] = 1;
+    if (a <= 1) continue; // one troop left cannot attack
     for (let d = 1; d <= D; d++) {
-      if (a <= 1) continue; // stays 0
       const ad = Math.min(3, a - 1);
       const dd = Math.min(2, d);
       const [win, split, lose] = ROLL_ODDS[`${ad}${dd}`];
@@ -47,17 +41,42 @@ export function conquestChance(atkTroops, defTroops) {
         lose * P[Math.max(0, a - lost)][d];
     }
   }
-  const p = P[A][D];
-  if (chanceMemo.size > 5000) chanceMemo.clear();
-  chanceMemo.set(key, p);
-  return p;
+  chanceGrid = P;
+  gridA = A;
+  gridD = D;
+}
+
+// Chance to conquer when attacking with max dice until the target falls or only 1 troop is left.
+// Bottom-up table (no recursion), so huge stacks cannot overflow the call stack.
+export function conquestChance(atkTroops, defTroops) {
+  if (defTroops <= 0) return 1;
+  if (atkTroops <= 1) return 0;
+  // Beyond 400 v 400 the odds barely move; scale both sides down to keep the table small
+  const k = Math.max(1, atkTroops / 400, defTroops / 400);
+  const A = Math.max(2, Math.round(atkTroops / k));
+  const D = Math.max(1, Math.round(defTroops / k));
+  if (A > gridA || D > gridD) buildChanceGrid(Math.max(A, gridA * 2, 64), Math.max(D, gridD * 2, 64));
+  return chanceGrid[A][D];
 }
 
 export function getTerritoryMeta(id) {
   return TERRITORIES.find((t) => t.id === id);
 }
 
-export function getTradeBonus(tradeCount) {
+const FIXED_SET_BONUS = { INFANTRY: 4, CAVALRY: 6, ARTILLERY: 8, MIXED: 10 };
+export const CARD_MODES = { escalating: 'Tăng dần', fixed: 'Cố định theo bộ' };
+
+// Fixed mode: three of a kind pays by type, one of each (or any wild that completes a mix) pays the most
+export function fixedSetBonus(cards) {
+  const real = cards.filter((c) => c !== 'WILD');
+  const kinds = new Set(real);
+  const wilds = cards.length - real.length;
+  if (kinds.size === 1 && wilds <= 1) return FIXED_SET_BONUS[real[0]]; // X X X or X X + wild
+  return FIXED_SET_BONUS.MIXED;
+}
+
+export function getTradeBonus(tradeCount, cards = null, cardMode = 'escalating') {
+  if (cardMode === 'fixed') return cards ? fixedSetBonus(cards) : null;
   if (tradeCount < TRADE_BONUSES.length) return TRADE_BONUSES[tradeCount];
   return 15 + (tradeCount - TRADE_BONUSES.length + 1) * 5;
 }
@@ -70,7 +89,7 @@ export function isValidCardSet(cards) {
   return unique.size === 1 || unique.size === 3;
 }
 
-export function createInitialGameState(playerConfigs) {
+export function createInitialGameState(playerConfigs, options = {}) {
   // playerConfigs: [{ id, name, colorIndex, isBot, peerId }]
   const players = playerConfigs.map((p, idx) => ({
     index: idx,
@@ -113,6 +132,7 @@ export function createInitialGameState(playerConfigs) {
     phase: 'REINFORCE', // REINFORCE | ATTACK | FORTIFY | GAME_OVER
     reinforcementsLeft: 0,
     tradeCount: 0,
+    cardMode: options.cardMode === 'fixed' ? 'fixed' : 'escalating',
     conqueredThisTurn: false,
     pendingConquest: null, // { fromId, toId, minTroops, maxTroops }
     winnerIndex: null,
@@ -208,7 +228,7 @@ export function applyGameAction(state, playerIndex, action) {
     if (!isValidCardSet(chosen)) return { ok: false, error: 'Bộ 3 thẻ không hợp lệ.' };
 
     indices.forEach((i) => player.cards.splice(i, 1));
-    const bonus = getTradeBonus(state.tradeCount);
+    const bonus = getTradeBonus(state.tradeCount, chosen, state.cardMode);
     state.tradeCount += 1;
     state.reinforcementsLeft += bonus;
     addLog(state, `${player.name} đổi bộ thẻ nhận +${bonus} quân tăng viện!`, 'conquest');
@@ -305,7 +325,7 @@ export function applyGameAction(state, playerIndex, action) {
         state.winnerIndex = playerIndex;
         addLog(state, `👑 ${player.name} đã thống trị toàn bộ Quần Đảo Bay!`, 'conquest');
       }
-    } else {
+    } else if (!action.quiet) {
       addLog(
         state,
         `${player.name} (${fromMeta.name}) ⚔️ ${defPlayer.name} (${toMeta.name}): Công -${atkLosses}, Thủ -${defLosses}.`,
@@ -329,6 +349,34 @@ export function applyGameAction(state, playerIndex, action) {
         conquered,
       },
     };
+  }
+
+  // Blitz: keep rolling max dice until the target falls or the attacker is down to 1 troop
+  if (action.type === 'BLITZ') {
+    let rounds = 0;
+    let atkLosses = 0;
+    let defLosses = 0;
+    let last = null;
+    for (;;) {
+      const r = applyGameAction(state, playerIndex, { type: 'ATTACK', fromId: action.fromId, toId: action.toId, diceCount: 3, quiet: true });
+      if (!r.ok) {
+        if (!rounds) return r;
+        break;
+      }
+      rounds++;
+      atkLosses += r.event.atkLosses;
+      defLosses += r.event.defLosses;
+      last = r.event;
+      if (r.event.conquered || state.territories[action.fromId].troops < 2) break;
+    }
+    if (!last.conquered) {
+      addLog(
+        state,
+        `⚡ ${player.name} (${getTerritoryMeta(action.fromId).name}) đánh tới cùng ${last.defName} (${getTerritoryMeta(action.toId).name}) qua ${rounds} lượt: Công -${atkLosses}, Thủ -${defLosses}.`,
+        'combat'
+      );
+    }
+    return { ok: true, event: { ...last, atkLosses, defLosses, rounds, blitz: true } };
   }
 
   if (action.type === 'CONFIRM_CONQUEST') {

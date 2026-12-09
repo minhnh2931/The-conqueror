@@ -47,6 +47,7 @@
             <option value="sky">🏝️ Quần Đảo Bay (5 Đại Lục · 30 vùng)</option>
             <option value="world">🌍 Bản Đồ Thế Giới — Risk Cổ Điển (6 Châu Lục · 39 vùng)</option>
             <option value="three_kingdoms">🐉 Tam Quốc Chí — Ngụy · Thục · Ngô (5 Đại Vùng · 39 vùng)</option>
+            <option value="europe">🏰 Châu Âu — Ván Nhanh (5 Vùng Lớn · 24 vùng)</option>
           </select>
         </div>
         <div class="form-row">
@@ -66,6 +67,13 @@
             <option value="easy">🙂 Dễ — đánh rụt rè, rải quân lung tung</option>
             <option value="normal" selected>😐 Vừa — thấy yếu là đánh</option>
             <option value="hard">😈 Khó — nhắm châu lục, tính tỉ lệ thắng, giữ biên</option>
+          </select>
+        </div>
+        <div class="form-row">
+          <label>Thưởng đổi thẻ</label>
+          <select id="solo-card-mode">
+            <option value="escalating">Tăng dần (+4, +6, +8… cổ điển)</option>
+            <option value="fixed">Cố định theo bộ (+4 / +6 / +8 / +10)</option>
           </select>
         </div>
         <div class="form-row">
@@ -98,6 +106,7 @@
               <option value="sky">🏝️ Quần Đảo Bay (5 Đại Lục · 30 vùng)</option>
               <option value="world">🌍 Bản Đồ Thế Giới — Risk Cổ Điển (6 Châu Lục · 39 vùng)</option>
               <option value="three_kingdoms">🐉 Tam Quốc Chí — Ngụy · Thục · Ngô (5 Đại Vùng · 39 vùng)</option>
+            <option value="europe">🏰 Châu Âu — Ván Nhanh (5 Vùng Lớn · 24 vùng)</option>
             </select>
           </div>
           <div class="form-row">
@@ -106,6 +115,13 @@
               <option value="easy">🙂 Dễ</option>
               <option value="normal" selected>😐 Vừa</option>
               <option value="hard">😈 Khó</option>
+            </select>
+          </div>
+          <div class="form-row">
+            <label>Thưởng đổi thẻ</label>
+            <select id="host-card-mode">
+              <option value="escalating">Tăng dần (+4, +6, +8… cổ điển)</option>
+              <option value="fixed">Cố định theo bộ (+4 / +6 / +8 / +10)</option>
             </select>
           </div>
           <div class="form-row">
@@ -157,6 +173,7 @@
         </div>
       </div>
 
+      <button id="btn-resume-game" class="btn-primary full-width resume-link hidden"></button>
       <button id="btn-lobby-rules" class="btn-secondary full-width rules-link">📖 Luật chơi &amp; cách chơi</button>
 
       <div class="lobby-footer">
@@ -188,7 +205,7 @@
         <button id="btn-bot-speed" class="btn-secondary btn-sm" title="Tốc độ hành động của Bot">🤖 1x</button>
         <button id="btn-units" class="btn-secondary btn-sm" title="Xem model quân 3D">🛡️ Quân</button>
         <button id="btn-cards" class="btn-secondary btn-sm" title="Thẻ bài Risk">🃏 (<span id="card-count">0</span>)</button>
-        <button id="btn-continents" class="btn-ghost btn-sm" title="Xem thưởng 5 châu lục">🏆</button>
+        <button id="btn-continents" class="btn-ghost btn-sm" title="Xem thưởng châu lục">🏆</button>
         <button id="btn-sound" class="btn-ghost btn-sm" title="Bật/Tắt âm thanh">🔊</button>
         <button id="btn-help" class="btn-ghost btn-sm" title="Hướng dẫn">❓</button>
         <button id="btn-leave-game" class="btn-ghost btn-sm" title="Thoát ra sảnh">🚪</button>
@@ -272,6 +289,7 @@
             <button class="dice-btn" data-dice="2">2</button>
             <button class="dice-btn active" data-dice="3">3</button>
             <button id="btn-execute-attack" class="btn-danger">⚔️ Tấn Công!</button>
+            <button id="btn-blitz-attack" class="btn-danger btn-blitz" title="Đổ 3 xúc xắc liên tục tới khi chiếm được hoặc chỉ còn 1 quân">⚡ Đánh tới cùng</button>
           </div>
         </div>
 
@@ -335,7 +353,8 @@
   <!-- CONTINENTS MODAL -->
   <div id="continents-modal" class="modal hidden">
     <div class="modal-card glass-panel">
-      <h3>Thưởng Chiếm Trọn Cụm Đảo</h3>
+      <h3>Thưởng Chiếm Trọn Châu Lục</h3>
+      <p class="hint-text">Rê chuột vào một dòng để xem châu lục đó sáng lên trên bản đồ.</p>
       <div id="continents-list" class="continents-list"></div>
       <button id="btn-close-continents" class="btn-secondary full-width">Đóng</button>
     </div>
@@ -350,7 +369,7 @@
         <h4>Mỗi lượt gồm 3 pha</h4>
         <ol class="help-list">
           <li><strong>Tăng viện.</strong> Nhận quân bằng số vùng đang giữ chia 2 (ít nhất 5), cộng thưởng nếu chiếm trọn một châu lục / đại vùng (xem nút 🏆). Bấm vào vùng của mình để đặt quân.</li>
-          <li><strong>Tấn công.</strong> Chọn vùng của mình có từ 2 quân, rồi chọn vùng địch kề bên. Bên công đổ tối đa 3 xúc xắc (luôn phải để lại 1 quân), bên thủ tối đa 2. So từng cặp từ cao xuống thấp: số lớn hơn thắng, <em>hoà thì bên thủ thắng</em>. Mỗi cặp thua mất 1 quân. Hạ hết quân thủ thì chiếm vùng và chuyển quân sang. Đánh bao nhiêu lần tuỳ ý. Ô phần trăm cạnh mỗi vùng địch là tỉ lệ chiếm được nếu cứ đánh tới cùng (xanh: dễ, vàng: ngang, đỏ: khó).</li>
+          <li><strong>Tấn công.</strong> Chọn vùng của mình có từ 2 quân, rồi chọn vùng địch kề bên. Bên công đổ tối đa 3 xúc xắc (luôn phải để lại 1 quân), bên thủ tối đa 2. So từng cặp từ cao xuống thấp: số lớn hơn thắng, <em>hoà thì bên thủ thắng</em>. Mỗi cặp thua mất 1 quân. Hạ hết quân thủ thì chiếm vùng và chuyển quân sang. Đánh bao nhiêu lần tuỳ ý. Nút <em>⚡ Đánh tới cùng</em> tự đổ xúc xắc liên tục tới khi chiếm được hoặc chỉ còn 1 quân. Ô phần trăm cạnh mỗi vùng địch là tỉ lệ chiếm được nếu cứ đánh tới cùng (xanh: dễ, vàng: ngang, đỏ: khó).</li>
           <li><strong>Điều quân.</strong> Một lần mỗi lượt, chuyển quân giữa hai vùng của mình nếu có đường đi qua các vùng của mình.</li>
         </ol>
         <h4>Độ khó Bot</h4>
@@ -367,7 +386,7 @@
         </ul>
         <h4>Thẻ bài</h4>
         <ul class="help-list">
-          <li>Chiếm được ít nhất 1 vùng trong lượt thì nhận 1 thẻ. Đổi bộ 3 thẻ lấy quân: lần lượt +4, +6, +8, +10, +12, +15, sau đó mỗi lần thêm 5.</li>
+          <li>Chiếm được ít nhất 1 vùng trong lượt thì nhận 1 thẻ. Đổi bộ 3 thẻ lấy quân: lần lượt +4, +6, +8, +10, +12, +15, sau đó mỗi lần thêm 5. Nếu chọn <em>Cố định theo bộ</em> ở sảnh: 3 Bộ binh +4, 3 Kỵ binh +6, 3 Pháo binh +8, 3 loại khác nhau +10, không tăng theo thời gian.</li>
           <li>Tiêu diệt một phe thì lấy hết thẻ của phe đó.</li>
         </ul>
         <h4>Điều khiển</h4>

@@ -24,14 +24,23 @@ Không mở `index.html` bằng cách bấm đúp (trình duyệt chặn tải m
 3. Vào **Settings → Pages → Source**, chọn nhánh `main` và thư mục `/ (root)`, bấm **Save**.
 4. Mở link `https://<ten-ban>.github.io/sky-risk-3d/`, chọn bản đồ, tạo phòng Online và bấm **Sao chép Link mời** gửi cho bạn bè!
 
-## Bản đồ địa lý thật (Thế Giới & Tam Quốc)
-Hai map **Thế Giới** và **Tam Quốc** là một bàn cờ liền trên biển. Bờ biển, biên giới, sông lấy từ dữ liệu thật **Natural Earth 1:50m** (miền công cộng).
+## Tính năng chơi
+- **3 độ khó bot** (Dễ, Vừa, Khó) chọn ở sảnh. Bot Khó nhắm chiếm trọn châu lục và tính tỉ lệ thắng trước khi đánh.
+- **Tỉ lệ chiếm**: ô phần trăm cạnh mỗi vùng địch (xanh/vàng/đỏ). Nút **⚡ Đánh tới cùng** đổ xúc xắc liên tục tới khi chiếm được hoặc còn 1 quân.
+- **Thưởng đổi thẻ**: tăng dần (cổ điển) hoặc cố định theo bộ (+4/+6/+8/+10).
+- **Lưu ván tự động** (chơi đơn, chơi chung máy). Ngoài sảnh có nút tiếp tục ván đã lưu.
+- Bấm 🏆 rồi rê chuột vào một châu lục để nó sáng lên trên bản đồ. Khi xem toàn cảnh, tên châu lục hiện to trên bản đồ.
+- Tool cân bằng: `node tools/bot_selfplay.mjs <map> [số ván]` và `node tools/bot_league.mjs <map> <số ván> hard,normal,normal,easy`.
+
+## Bản đồ địa lý thật (Thế Giới, Tam Quốc & Châu Âu)
+Ba map **Thế Giới**, **Tam Quốc** và **Châu Âu** là bàn cờ liền trên biển. Bờ biển, biên giới, sông lấy từ dữ liệu thật **Natural Earth 1:50m** (miền công cộng).
 - Thế Giới (39 vùng): mỗi vùng là một nhóm nước thật; nước lớn chia theo tỉnh/bang thật (Nga thành Nga, Siberia, Yakutsk, Kamchatka; Canada thành 3 vùng; Hoa Kỳ thành Tây/Đông; Úc theo bang).
 - Tam Quốc (39 vùng): thủ phủ đặt theo toạ độ thật của các quận thời Tam Quốc. Ranh giới vùng chạy theo ranh giới tỉnh và men theo Hoàng Hà, Trường Giang. Đất thật xung quanh (Tây Tạng, Mông Cổ, Triều Tiên…) vẫn vẽ tiếp, tô màu tối, mép ngoài lượn tự nhiên.
+- Châu Âu (24 vùng, ván nhanh khoảng 15–20 lượt): mỗi vùng là một nước hoặc nhóm nước nhỏ; Nga chỉ lấy phần phía Tây. Đất quanh (Bắc Phi, Thổ Nhĩ Kỳ, Nga phía Đông) tô màu tối.
 - Núi là các dải sống núi liền, uốn theo dãy núi thật (Himalaya, Andes, Tần Lĩnh, Thái Hành…), hạ thấp ở chỗ đóng quân.
 - Hai vùng chung biên giới thật thì đánh được nhau. Hai vùng cách một đoạn biển ngắn nối bằng **tuyến vượt biển** (bến gỗ hai bờ, thuyền ở giữa). Đường nối xuyên qua đất liền mà không chung biên giới đã bỏ.
 
-Dữ liệu dựng sẵn nằm trong `js/geoMaps.js`. Muốn dựng lại (ví dụ đổi cách chia vùng trong `tools/build_geo_maps.py`):
+Dữ liệu dựng sẵn nằm trong `js/geo/<map>.js` (mỗi map một file, chỉ tải khi chọn map đó). Muốn dựng lại (ví dụ đổi cách chia vùng trong `tools/build_geo_maps.py`):
 ```
 python -I tools/build_geo_maps.py <thư mục chứa countries-50m.json, ne_50m_admin_1_states_provinces.geojson, ne_50m_rivers_lake_centerlines.geojson> --preview <thư mục ảnh xem trước>
 ```

@@ -1,4 +1,4 @@
-"""Build real-geography board data (js/geoMaps.js) from Natural Earth.
+"""Build real-geography board data (js/geo/<map>.js) from Natural Earth.
 
 Usage:  python -I tools/build_geo_maps.py <natural-earth-dir> [--preview <png-dir>]
 
@@ -426,7 +426,17 @@ def point_in_ring(x, z, ring):
 
 
 def flat(pts):
-    return [round(float(v), 2) for p in pts for v in (p[0], p[1])]
+    # 0.1 game units is under a pixel at the overview zoom; drop points that round onto their neighbour
+    out = []
+    for p in pts:
+        q = (round(float(p[0]), 1), round(float(p[1]), 1))
+        if not out or q != out[-1]:
+            out.append(q)
+    if len(out) > 1 and out[0] == out[-1]:
+        out.pop()
+    if len(out) < 3:
+        out = [(round(float(p[0]), 2), round(float(p[1]), 2)) for p in pts]
+    return [int(v) if v == int(v) else v for q in out for v in q]
 
 
 def export_shapes(shapes):
@@ -816,6 +826,110 @@ def build_tk(data, ids, preview):
     return finish(grid, L, ids, fixed_pos, TK_MOUNTAINS, 2.8, preview, 'three_kingdoms',
                   river_filter=lambda name, rank: rank <= 6, data=data, neutral=NEUTRAL)
 
+# ---------------------------------------------------------------- EUROPE (quick map, 24 territories)
+
+EU_COUNTRIES = {
+    'eur_iberia': ['Spain', 'Portugal', 'Andorra'],
+    'eur_france': ['France', 'Monaco'],
+    'eur_benelux': ['Belgium', 'Netherlands', 'Luxembourg'],
+    'eur_britain': ['United Kingdom', 'Jersey', 'Guernsey', 'Isle of Man'],
+    'eur_ireland': ['Ireland'],
+    'eur_iceland': ['Iceland'],
+    'eur_norway': ['Norway'],
+    'eur_sweden': ['Sweden', 'Åland'],
+    'eur_finland': ['Finland'],
+    'eur_denmark': ['Denmark', 'Faeroe Is.'],
+    'eur_baltic': ['Estonia', 'Latvia', 'Lithuania'],
+    'eur_germany': ['Germany'],
+    'eur_alps': ['Switzerland', 'Austria', 'Liechtenstein'],
+    'eur_poland': ['Poland'],
+    'eur_czech': ['Czechia', 'Slovakia'],
+    'eur_hungary': ['Hungary', 'Slovenia', 'Croatia'],
+    'eur_italy': ['Italy', 'San Marino', 'Vatican', 'Malta'],
+    'eur_balkan': ['Serbia', 'Bosnia and Herz.', 'Montenegro', 'Kosovo'],
+    'eur_greece': ['Greece', 'Albania', 'Macedonia'],
+    'eur_bulgaria': ['Bulgaria'],
+    'eur_romania': ['Romania', 'Moldova'],
+    'eur_ukraine': ['Ukraine'],
+    'eur_belarus': ['Belarus'],
+}
+
+EU_MOUNTAINS = [
+    [(5.8, 45.2), (7.5, 46.0), (9.5, 46.4), (12, 47.0), (14.5, 47.2)],         # Alps
+    [(-1.5, 43.0), (0.7, 42.7), (2.5, 42.5)],                                  # Pyrenees
+    [(-6.5, 43.0), (-4.0, 43.1)],                                              # Cantabrian
+    [(6.5, 59.8), (8.5, 61.8), (11.5, 63.3), (14.5, 65.8), (17.5, 68.0)],      # Scandes
+    [(18.8, 49.4), (22.5, 48.7), (24.5, 47.6), (25.8, 46.0), (23.5, 45.4)],     # Carpathians
+    [(9.0, 44.4), (11.5, 43.9), (13.4, 42.5), (15.4, 40.9), (16.1, 39.3)],      # Apennines
+    [(15.5, 45.0), (17.5, 43.6), (19.5, 42.4)],                                # Dinaric Alps
+    [(22.5, 43.2), (25.5, 42.7)],                                              # Balkan Mts
+    [(-5.4, 56.8), (-4.0, 57.4)],                                              # Scottish Highlands
+    [(41.5, 43.4), (44.5, 42.7), (47.0, 41.8)],                                # Caucasus (neutral land)
+]
+
+
+def equirect_eu(lon, lat):
+    S = 4.0
+    return (lon - 14.0) * math.cos(math.radians(52)) * S, -(lat - 54.0) * S
+
+
+def build_europe(data, ids, preview):
+    countries = load_countries(os.path.join(data, 'countries-50m.json'))
+    admin1 = load_admin1(os.path.join(data, 'ne_50m_admin_1_states_provinces.geojson'))
+    grid = Grid(equirect_eu, (-30, 62), (31, 73), 0.25)
+    n = len(ids)
+    NEUTRAL = n + 1
+    lab = {tid: i + 1 for i, tid in enumerate(ids)}
+    in_frame = lambda poly: -32 < ring_center(poly[0])[0] < 64 and 30 < ring_center(poly[0])[1] < 74
+
+    items, used = [], set()
+    for tid, names in EU_COUNTRIES.items():
+        for name in names:
+            if name not in countries:
+                print('  ! missing country', name)
+                continue
+            items.append((lab[tid], [p for p in countries[name] if in_frame(p)]))
+            used.add(name)
+    for name, polys in admin1['Russia']:
+        polys = [p for p in polys if in_frame(p)]
+        if not polys:
+            continue
+        lon, lat = ring_center(max(polys, key=lambda p: abs(ring_area(p[0])))[0])
+        if name == 'Kaliningrad':
+            items.append((lab['eur_baltic'], polys))
+        elif lon < 41 and 50 < lat < 61:
+            items.append((lab['eur_russia'], polys))
+        else:
+            items.append((NEUTRAL, polys))
+    used.add('Russia')
+    for name, polys in countries.items():
+        if name not in used and name != 'Antarctica':
+            items.append((NEUTRAL, [p for p in polys if -32 < ring_center(p[0])[0] < 64 and ring_center(p[0])[1] > 12]))
+
+    L = grid.raster(items)
+    drop_specks(L, 10)
+    zone = (L >= 1) & (L <= n)
+
+    # neutral land only as a band around the play zone, with a wandering outer edge
+    H, W = L.shape
+    rng = np.random.default_rng(11)
+    band = 56
+    steps = np.full((H, W), 10**6, dtype=np.int32)
+    m = zone.copy()
+    steps[m] = 0
+    for k in range(1, band + 1):
+        grown = dilate(m, 1)
+        steps[grown & ~m] = k
+        m = grown
+    edge = np.array(Image.fromarray((rng.random((H // 28 + 2, W // 28 + 2)) * 255).astype(np.uint8))
+                    .resize((W, H), Image.BICUBIC), dtype=np.float32) / 255.0
+    neutral = (L == NEUTRAL) & (steps <= band * (0.45 + 0.55 * edge))
+    L[(L == NEUTRAL) & ~neutral] = SEA
+    drop_specks(L, 10)
+    return finish(grid, L, ids, None, EU_MOUNTAINS, 2.6, preview, 'europe',
+                  river_filter=lambda name, rank: rank <= 4, data=data, neutral=NEUTRAL)
+
+
 # ---------------------------------------------------------------- shared output
 
 def finish(grid, L, ids, fixed_pos, ranges, spacing, preview, key, river_filter, data, neutral=None):
@@ -892,7 +1006,7 @@ def territory_ids(map_id):
     start = src.index(f'  {map_id}: {{')
     end = src.index('gateBridges', start)
     import re
-    return re.findall(r"\{ id: '([a-z_]+)', name:", src[start:end])
+    return re.findall(r"\{ id: '([a-z_]+)', name: '[^']*', continent:", src[start:end])
 
 
 def main():
@@ -901,15 +1015,21 @@ def main():
     out = {
         'world': build_world(data, territory_ids('world'), preview),
         'three_kingdoms': build_tk(data, territory_ids('three_kingdoms'), preview),
+        'europe': build_europe(data, territory_ids('europe'), preview),
     }
-    target = os.path.join(os.path.dirname(__file__), '..', 'js', 'geoMaps.js')
-    with open(target, 'w', encoding='utf-8') as f:
-        f.write('// Generated by tools/build_geo_maps.py from Natural Earth 1:50m (public domain). Do not edit.\n')
-        f.write('export const GEO_MAPS = ')
-        json.dump(out, f, separators=(',', ':'))
-        f.write(';\n')
-    print('wrote js/geoMaps.js', os.path.getsize(target) // 1024, 'KB')
-
+    # one module per map so the game only downloads the map being played
+    folder = os.path.join(os.path.dirname(__file__), '..', 'js', 'geo')
+    os.makedirs(folder, exist_ok=True)
+    for key, data_out in out.items():
+        target = os.path.join(folder, f'{key}.js')
+        with open(target, 'w', encoding='utf-8') as f:
+            f.write('// Generated by tools/build_geo_maps.py from Natural Earth 1:50m (public domain). Do not edit.
+')
+            f.write('export default ')
+            json.dump(data_out, f, separators=(',', ':'))
+            f.write(';
+')
+        print(f'wrote js/geo/{key}.js', os.path.getsize(target) // 1024, 'KB')
 
 if __name__ == '__main__':
     main()

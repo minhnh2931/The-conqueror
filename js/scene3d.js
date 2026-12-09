@@ -316,6 +316,7 @@ export class IslandScene3D {
     this.hoveredId = null;
     this.selectedId = null;
     this.highlightedIds = new Set();
+    this.focusIds = new Set(); // territories of a continent the player is inspecting in the bonus list
     this.showAllNames = false;
     this.battleFollowMode = true;
     this.desiredTarget = null;
@@ -339,6 +340,7 @@ export class IslandScene3D {
     this._initEnvironment();
     this._buildContinentsAndTerritories();
     this._buildGateBridges();
+    this._buildContinentLabels();
     this._preloadModels();
     this._bindEvents();
 
@@ -500,10 +502,32 @@ export class IslandScene3D {
 
     this._buildContinentsAndTerritories();
     this._buildGateBridges();
+    this._buildContinentLabels();
 
     if (this.modelTemplates.gate) this._refreshLoadedModels('gate');
     this._refreshLoadedModels('stack_barracks');
     this.resetCameraOverview();
+  }
+
+  // Big continent names shown only when the camera is far out, where territory names are hidden
+  _buildContinentLabels() {
+    for (const l of this.continentLabels || []) l.el.remove();
+    this.continentLabels = [];
+    for (const c of CONTINENTS) {
+      const items = [...this.islandMeshes.values()].filter((it) => it.data.continent === c.id);
+      if (!items.length) continue;
+      // anchor between the average point and the member territory nearest to it, so the label sits on land
+      const avg = items.reduce((v, it) => v.add(new THREE.Vector3(it.centroid.x, 0, it.centroid.z)), new THREE.Vector3()).divideScalar(items.length);
+      const dist = (it) => Math.hypot(it.centroid.x - avg.x, it.centroid.z - avg.z);
+      const anchor = items.reduce((b, it) => (dist(it) < dist(b) ? it : b));
+      const pos = new THREE.Vector3((anchor.centroid.x + avg.x) / 2, anchor.baseY, (anchor.centroid.z + avg.z) / 2);
+      const el = document.createElement('div');
+      el.className = 'continent-label';
+      el.innerHTML = `<span class="continent-label-name">${c.name.split('(')[0].trim()}</span><span class="continent-label-bonus">+${c.bonus}</span>`;
+      el.style.setProperty('--cont-color', c.color);
+      this.labelsLayer.appendChild(el);
+      this.continentLabels.push({ el, pos });
+    }
   }
 
   focusOnTerritory(territoryId) {
@@ -1720,6 +1744,11 @@ export class IslandScene3D {
     this.shieldWaves.push({ mesh: ring, life: 1.1, maxLife: 1.1 });
   }
 
+  // Glow a group of territories (e.g. one continent) until cleared with an empty list
+  setFocusIds(ids = []) {
+    this.focusIds = new Set(ids);
+  }
+
   syncState(gameState, selectedId = null, highlightedIds = new Set(), targetId = null) {
     this._lastSyncedState = gameState;
     this.selectedId = selectedId;
@@ -1978,6 +2007,8 @@ export class IslandScene3D {
       const isSelected = id === this.selectedId;
       const isHighlighted = this.highlightedIds.has(id);
       const isHovered = id === this.hoveredId;
+      const isFocus = this.focusIds.has(id);
+      const focusGlow = isFocus ? (Math.sin(elapsed * 5) > 0 ? 0x7a6414 : 0x4a3c0c) : null;
 
       let clashLift = 0;
       const clashLeft = this.clashTimers.get(id) || 0;
@@ -1997,15 +2028,18 @@ export class IslandScene3D {
         // Bàn cờ liền: không nhấc vùng lên (sông, núi, đường nằm trên mặt đất chung) — chỉ sáng màu
         item.group.position.y = item.baseY;
         if (clashLeft <= 0) {
-          item.topMesh.material.emissive.setHex(isSelected ? 0x5a4a10 : isHovered ? 0x2a2410 : isHighlighted ? 0x3a1a10 : item.baseEmissive ?? 0x000000);
+          item.topMesh.material.emissive.setHex(isSelected ? 0x5a4a10 : focusGlow ?? (isHovered ? 0x2a2410 : isHighlighted ? 0x3a1a10 : item.baseEmissive ?? 0x000000));
         }
       } else {
-        item.group.position.y = item.baseY + clashLift + (isSelected ? 0.35 : isHovered ? 0.18 : 0);
+        item.group.position.y = item.baseY + clashLift + (isSelected ? 0.35 : isFocus ? 0.3 : isHovered ? 0.18 : 0);
+        if (isFocus && clashLeft <= 0) item.topMesh.material.emissive.setHex(focusGlow);
+        else if (!isFocus && clashLeft <= 0 && item.focusWas) item.topMesh.material.emissive.setHex(item.baseEmissive ?? 0x000000);
+        item.focusWas = isFocus;
       }
       item.borderMesh.material.opacity = isSelected || isHighlighted || clashLeft > 0 ? 1.0 : 0.78;
 
       // Hiện tên gọn gàng: chỉ khi hover, đang chọn, là mục tiêu, zoom rất gần, hoặc bật nút Hiện Tên
-      const showName = this.showAllNames || isHovered || isSelected || isHighlighted || clashLeft > 0 || camDist < 34;
+      const showName = this.showAllNames || isHovered || isSelected || isHighlighted || isFocus || clashLeft > 0 || camDist < 34;
       item.nameEl.classList.toggle('hidden', !showName);
 
       projVec.set(item.centroid.x, item.group.position.y + 2.2, item.centroid.z);
@@ -2017,6 +2051,18 @@ export class IslandScene3D {
         item.labelEl.style.opacity = '1';
         item.labelEl.style.left = `${(projVec.x * 0.5 + 0.5) * w}px`;
         item.labelEl.style.top = `${(-projVec.y * 0.5 + 0.5) * h}px`;
+      }
+    }
+
+    // Continent names when zoomed far out (and per-territory names are not forced on)
+    const farOut = !this.showAllNames && camDist > (this.overviewDist ? this.overviewDist * 0.6 : 72);
+    for (const l of this.continentLabels || []) {
+      projVec.set(l.pos.x, l.pos.y + 3.5, l.pos.z).project(this.camera);
+      const visible = farOut && projVec.z <= 1;
+      l.el.classList.toggle('shown', visible);
+      if (visible) {
+        l.el.style.left = `${(projVec.x * 0.5 + 0.5) * w}px`;
+        l.el.style.top = `${(-projVec.y * 0.5 + 0.5) * h}px`;
       }
     }
 

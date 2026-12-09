@@ -1,15 +1,16 @@
 // Bot difficulty check: node tools/bot_league.mjs <mapId> <games> <lvl,lvl,lvl,lvl>
-import { setActiveMap } from '../js/mapData.js';
+import { loadMapGeo, setActiveMap } from '../js/mapData.js';
 import { createInitialGameState, applyGameAction } from '../js/gameEngine.js';
 import { computeNextBotAction } from '../js/ai.js';
 const [mapId = 'world', N = 100, lineup = 'hard,normal,normal,easy'] = process.argv.slice(2);
+await loadMapGeo(mapId);
 setActiveMap(mapId);
 const levels = lineup.split(',');
 const wins = {}, seats = {};
 let draws = 0, turns = 0;
 for (let g = 0; g < +N; g++) {
   const order = levels.map((_, i) => levels[(i + g) % levels.length]); // rotate seats
-  const s = createInitialGameState(order.map((lv, i) => ({ id: 'b' + i, name: lv + i, isBot: true, botLevel: lv })));
+  const s = createInitialGameState(order.map((lv, i) => ({ id: 'b' + i, name: lv + i, isBot: true, botLevel: lv })), { cardMode: process.env.CARDS || 'escalating' });
   let steps = 0;
   while (s.phase !== 'GAME_OVER' && s.turn < 300 && steps++ < 300000) {
     const a = computeNextBotAction(s, s.currentPlayerIndex);
