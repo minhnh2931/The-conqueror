@@ -1,0 +1,295 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Xem Trước 4 Model Quân Chủng — SkyRisk 3D</title>
+  <link href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@500;700;800&display=swap" rel="stylesheet">
+  <script type="importmap">
+    {
+      "imports": {
+        "three": "https://unpkg.com/three@0.170.0/build/three.module.js",
+        "three/addons/": "https://unpkg.com/three@0.170.0/examples/jsm/"
+      }
+    }
+  </script>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      font-family: 'Be Vietnam Pro', system-ui, sans-serif;
+      background: linear-gradient(180deg, #bae6fd 0%, #e0f2fe 100%);
+      color: #0f172a;
+      min-height: 100vh;
+      padding: 20px;
+    }
+    .header {
+      max-width: 1180px;
+      margin: 0 auto 18px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 12px;
+      background: rgba(15, 23, 42, 0.88);
+      color: #f8fafc;
+      padding: 14px 20px;
+      border-radius: 14px;
+    }
+    .header h1 { font-size: 20px; }
+    .header p { font-size: 12.5px; color: #94a3b8; margin-top: 2px; }
+    .controls { display: flex; gap: 8px; }
+    button {
+      font-family: inherit;
+      font-weight: 700;
+      font-size: 13px;
+      padding: 9px 14px;
+      border-radius: 9px;
+      border: 1px solid rgba(148, 163, 184, 0.3);
+      background: #1e293b;
+      color: #e2e8f0;
+      cursor: pointer;
+    }
+    button.active {
+      background: #38bdf8;
+      color: #082f49;
+      border-color: #38bdf8;
+    }
+    .grid {
+      max-width: 1180px;
+      margin: 0 auto;
+      display: grid;
+      grid-template-columns: repeat(2, 1fr);
+      gap: 16px;
+    }
+    @media (max-width: 780px) { .grid { grid-template-columns: 1fr; } }
+    .card {
+      background: rgba(15, 23, 42, 0.9);
+      color: #f8fafc;
+      border-radius: 16px;
+      padding: 14px;
+      border: 1px solid rgba(148, 185, 255, 0.25);
+      box-shadow: 0 14px 30px rgba(15, 23, 42, 0.22);
+    }
+    .card-head {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      margin-bottom: 10px;
+    }
+    .card-head h2 { font-size: 16px; color: #fde047; }
+    .card-head span { font-size: 11.5px; color: #94a3b8; background: rgba(255,255,255,0.08); padding: 3px 9px; border-radius: 999px; }
+    .viewport {
+      width: 100%;
+      height: 290px;
+      border-radius: 12px;
+      overflow: hidden;
+      background: #0f172a;
+      cursor: grab;
+    }
+    .turn-strip {
+      display: flex;
+      justify-content: space-around;
+      margin-top: 10px;
+      background: rgba(30, 41, 59, 0.7);
+      padding: 8px;
+      border-radius: 10px;
+    }
+    .turn-strip img {
+      width: 56px;
+      height: 56px;
+      image-rendering: pixelated;
+    }
+  </style>
+</head>
+<body>
+  <div class="header">
+    <div>
+      <h1>🛡️ Xem Trước 4 Model Quân Chủng — SkyRisk 3D</h1>
+      <p>Kéo chuột lên từng khung để xoay 360° · So sánh 2 chế độ: Voxel 3D Khối Đặc &amp; HD-2D 4-Góc Xoay</p>
+    </div>
+    <div class="controls">
+      <button id="btn-mode-voxel" class="active">🧊 Voxel 3D Khối Đặc</button>
+      <button id="btn-mode-hd2d">✨ HD-2D 4-Góc Xoay</button>
+      <a href="index.html" style="text-decoration:none;"><button>⬅️ Về Game</button></a>
+    </div>
+  </div>
+
+  <div class="grid" id="grid"></div>
+
+  <script type="module">
+    import * as THREE from 'three';
+    import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+
+    const UNITS = [
+      { id: 'infantry',  title: '⚔️ Bộ Binh (Infantry — có kiếm bạc)', role: '1–3 quân · Tuyến đầu',  h: 1.85, foot: 1.85 },
+      { id: 'cavalry',   title: '🐎 Kỵ Binh (Cavalry)',                 role: '4–6 quân · Đột kích',   h: 2.0,  foot: 2.0 },
+      { id: 'elephant',  title: '🐘 Tượng Binh (War Elephant)',         role: '10+ quân · Phá trận',   h: 2.15, foot: 2.15 },
+      { id: 'artillery', title: '💣 Pháo Binh (Artillery)',             role: '7–9 quân · Công thành', h: 1.65, foot: 1.95 },
+    ];
+
+    function buildVoxelMesh(texture, numSlices = 32, footprint = 1.8, totalHeight = 1.8) {
+      const img = texture.image;
+      const fullW = img.width, sliceH = img.height, sliceW = Math.floor(fullW / numSlices);
+      const canvas = document.createElement('canvas');
+      canvas.width = fullW; canvas.height = sliceH;
+      const ctx = canvas.getContext('2d');
+      ctx.drawImage(img, 0, 0);
+      const data = ctx.getImageData(0, 0, fullW, sliceH).data;
+
+      const isOpaque = (s, x, y) => {
+        if (s < 0 || s >= numSlices || x < 0 || x >= sliceW || y < 0 || y >= sliceH) return false;
+        return data[(y * fullW + (s * sliceW + x)) * 4 + 3] > 128;
+      };
+
+      const vx = footprint / sliceW, vz = footprint / sliceH, vy = totalHeight / numSlices;
+      const pos = [], norm = [], col = [];
+      const c = new THREE.Color();
+      const pushFace = (verts, nx, ny, nz, r, g, b) => {
+        c.setRGB(r/255, g/255, b/255, THREE.SRGBColorSpace);
+        for (const ti of [0,1,2,0,2,3]) {
+          pos.push(verts[ti][0], verts[ti][1], verts[ti][2]);
+          norm.push(nx, ny, nz);
+          col.push(c.r, c.g, c.b);
+        }
+      };
+
+      for (let s = 0; s < numSlices; s++) {
+        const y0 = s * vy, y1 = y0 + vy;
+        for (let y = 0; y < sliceH; y++) {
+          const z0 = (y - sliceH/2) * vz, z1 = z0 + vz;
+          for (let x = 0; x < sliceW; x++) {
+            if (!isOpaque(s, x, y)) continue;
+            const idx = (y * fullW + (s * sliceW + x)) * 4;
+            const r = data[idx], g = data[idx+1], b = data[idx+2];
+            const x0 = (x - sliceW/2) * vx, x1 = x0 + vx;
+            if (!isOpaque(s+1,x,y)) pushFace([[x0,y1,z1],[x1,y1,z1],[x1,y1,z0],[x0,y1,z0]], 0,1,0, r,g,b);
+            if (!isOpaque(s-1,x,y)) pushFace([[x0,y0,z0],[x1,y0,z0],[x1,y0,z1],[x0,y0,z1]], 0,-1,0, r,g,b);
+            if (!isOpaque(s,x+1,y)) pushFace([[x1,y0,z1],[x1,y0,z0],[x1,y1,z0],[x1,y1,z1]], 1,0,0, r,g,b);
+            if (!isOpaque(s,x-1,y)) pushFace([[x0,y0,z0],[x0,y0,z1],[x0,y1,z1],[x0,y1,z0]], -1,0,0, r,g,b);
+            if (!isOpaque(s,x,y+1)) pushFace([[x0,y0,z1],[x1,y0,z1],[x1,y1,z1],[x0,y1,z1]], 0,0,1, r,g,b);
+            if (!isOpaque(s,x,y-1)) pushFace([[x1,y0,z0],[x0,y0,z0],[x0,y1,z0],[x1,y1,z0]], 0,0,-1, r,g,b);
+          }
+        }
+      }
+      const geo = new THREE.BufferGeometry();
+      geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+      geo.setAttribute('normal', new THREE.Float32BufferAttribute(norm, 3));
+      geo.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
+      const mesh = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.55 }));
+      mesh.castShadow = true;
+      return mesh;
+    }
+
+    const viewers = [];
+    const texLoader = new THREE.TextureLoader();
+    const grid = document.getElementById('grid');
+
+    UNITS.forEach((u) => {
+      const card = document.createElement('div');
+      card.className = 'card';
+      card.innerHTML = `
+        <div class="card-head">
+          <h2>${u.title}</h2>
+          <span>${u.role}</span>
+        </div>
+        <div class="viewport" id="vp-${u.id}"></div>
+        <div class="turn-strip">
+          <img src="assets/units/turnaround/${u.id}_front.png" title="Front" />
+          <img src="assets/units/turnaround/${u.id}_right.png" title="Right" />
+          <img src="assets/units/turnaround/${u.id}_back.png"  title="Back" />
+          <img src="assets/units/turnaround/${u.id}_left.png"  title="Left" />
+        </div>
+      `;
+      grid.appendChild(card);
+
+      const vp = card.querySelector(`#vp-${u.id}`);
+      const scene = new THREE.Scene();
+      scene.background = new THREE.Color(0x1e293b);
+      const camera = new THREE.PerspectiveCamera(40, vp.clientWidth / vp.clientHeight, 0.1, 40);
+      camera.position.set(2.4, 2.0, 3.2);
+
+      const renderer = new THREE.WebGLRenderer({ antialias: true });
+      renderer.setSize(vp.clientWidth, vp.clientHeight);
+      renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+      renderer.toneMapping = THREE.ACESFilmicToneMapping;
+      vp.appendChild(renderer.domElement);
+
+      const controls = new OrbitControls(camera, renderer.domElement);
+      controls.enableDamping = true;
+      controls.target.set(0, 0.9, 0);
+
+      scene.add(new THREE.HemisphereLight(0xe0f2fe, 0x475569, 1.3));
+      const sun = new THREE.DirectionalLight(0xfffbeb, 1.6);
+      sun.position.set(4, 6, 4);
+      scene.add(sun);
+
+      const pedestal = new THREE.Mesh(
+        new THREE.CylinderGeometry(1.25, 1.4, 0.22, 24),
+        new THREE.MeshStandardMaterial({ color: 0x334155, roughness: 0.5 })
+      );
+      pedestal.position.y = -0.11;
+      scene.add(pedestal);
+
+      const voxelGroup = new THREE.Group();
+      scene.add(voxelGroup);
+      texLoader.load(`assets/units/stacks36/${u.id}_slices36.png`, (tex) => {
+        voxelGroup.add(buildVoxelMesh(tex, 36, u.foot, u.h));
+      });
+
+      // Chế độ HD-2D 4-góc xoay tự đổi texture theo góc nhìn camera
+      const dirTex = {};
+      ['front', 'right', 'back', 'left'].forEach((d) => {
+        texLoader.load(`assets/units/turnaround/${u.id}_${d}.png`, (t) => {
+          t.magFilter = THREE.NearestFilter;
+          t.minFilter = THREE.NearestFilter;
+          t.colorSpace = THREE.SRGBColorSpace;
+          dirTex[d] = t;
+        });
+      });
+      const hdMat = new THREE.SpriteMaterial({ transparent: true, alphaTest: 0.3 });
+      const hdSprite = new THREE.Sprite(hdMat);
+      hdSprite.scale.set(u.foot * 1.15, u.h * 1.15, 1);
+      hdSprite.position.y = u.h * 0.55;
+      hdSprite.visible = false;
+      scene.add(hdSprite);
+
+      viewers.push({ scene, camera, renderer, controls, voxelGroup, hdSprite, hdMat, dirTex, spin: 0 });
+    });
+
+    let currentMode = 'voxel';
+    function setMode(m) {
+      currentMode = m;
+      document.getElementById('btn-mode-voxel').classList.toggle('active', m === 'voxel');
+      document.getElementById('btn-mode-hd2d').classList.toggle('active', m === 'hd2d');
+      viewers.forEach((v) => {
+        v.voxelGroup.visible = m === 'voxel';
+        v.hdSprite.visible = m === 'hd2d';
+      });
+    }
+    document.getElementById('btn-mode-voxel').addEventListener('click', () => setMode('voxel'));
+    document.getElementById('btn-mode-hd2d').addEventListener('click', () => setMode('hd2d'));
+
+    function animate() {
+      requestAnimationFrame(animate);
+      for (const v of viewers) {
+        v.controls.update();
+        if (currentMode === 'voxel') {
+          v.voxelGroup.rotation.y += 0.012;
+        } else {
+          v.spin += 0.015;
+          const camAng = Math.atan2(v.camera.position.x, v.camera.position.z) + v.spin;
+          const norm = ((camAng % (Math.PI * 2)) + Math.PI * 2) % (Math.PI * 2);
+          let dir = 'front';
+          if (norm >= Math.PI * 0.25 && norm < Math.PI * 0.75) dir = 'right';
+          else if (norm >= Math.PI * 0.75 && norm < Math.PI * 1.25) dir = 'back';
+          else if (norm >= Math.PI * 1.25 && norm < Math.PI * 1.75) dir = 'left';
+          if (v.dirTex[dir]) v.hdMat.map = v.dirTex[dir];
+          v.hdMat.needsUpdate = true;
+        }
+        v.renderer.render(v.scene, v.camera);
+      }
+    }
+    animate();
+  </script>
+</body>
+</html>

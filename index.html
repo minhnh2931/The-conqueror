@@ -1,0 +1,373 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>SkyRisk 3D — Chinh Phục Quần Đảo Bay</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;500;600;700;800&family=Cinzel:wght@700;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="css/style.css" />
+  <script type="importmap">
+    {
+      "imports": {
+        "three": "https://unpkg.com/three@0.170.0/build/three.module.js",
+        "three/addons/": "https://unpkg.com/three@0.170.0/examples/jsm/"
+      }
+    }
+  </script>
+  <script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"></script>
+</head>
+<body>
+  <!-- 3D Canvas Container -->
+  <div id="canvas-container"></div>
+  <!-- Floating 2D Labels for Islands -->
+  <div id="labels-layer"></div>
+
+  <!-- LOBBY OVERLAY -->
+  <div id="lobby-overlay" class="overlay active">
+    <div class="lobby-card glass-panel">
+      <div class="lobby-header">
+        <div class="brand-badge">3D STRATEGY BOARD GAME</div>
+        <h1 class="game-title">SKY<span>RISK</span> 3D</h1>
+        <p class="subtitle">Chinh phục 30 vùng đất thuộc 5 châu lục — Đổ xúc xắc, giữ cửa ngõ &amp; thống trị bầu trời</p>
+      </div>
+
+      <div class="lobby-tabs">
+        <button class="tab-btn active" data-tab="solo">Chơi Ngay / Với Máy</button>
+        <button class="tab-btn" data-tab="host">Tạo Phòng Online</button>
+        <button class="tab-btn" data-tab="join">Vào Phòng Online</button>
+      </div>
+
+      <!-- Tab: Solo / Local / Bots -->
+      <div id="tab-solo" class="tab-content active">
+        <div class="form-row">
+          <label>Chọn Bản Đồ Chiến Trường</label>
+          <select id="solo-map-select">
+            <option value="sky">🏝️ Quần Đảo Bay (5 Đại Lục · 30 vùng)</option>
+            <option value="world">🌍 Bản Đồ Thế Giới — Risk Cổ Điển (6 Châu Lục · 30 vùng)</option>
+            <option value="three_kingdoms">🐉 Tam Quốc Chí — Ngụy · Thục · Ngô (5 Đại Vùng · 28 vùng)</option>
+          </select>
+        </div>
+        <div class="form-row">
+          <label>Tên của bạn</label>
+          <input type="text" id="solo-player-name" value="Chỉ Huy 1" maxlength="18" />
+        </div>
+        <div class="form-row">
+          <label>Chế độ</label>
+          <select id="solo-mode-select">
+            <option value="bots">1 Người + AI Bots</option>
+            <option value="passplay">Chơi chung máy (Pass &amp; Play) + Bots</option>
+          </select>
+        </div>
+        <div class="form-row">
+          <label>Tổng số phe (2 - 6)</label>
+          <select id="solo-player-count">
+            <option value="2">2 Phe</option>
+            <option value="3">3 Phe</option>
+            <option value="4" selected>4 Phe</option>
+            <option value="5">5 Phe</option>
+            <option value="6">6 Phe</option>
+          </select>
+        </div>
+        <div id="solo-human-count-row" class="form-row hidden">
+          <label>Số người chơi thật (cùng máy)</label>
+          <select id="solo-human-count">
+            <option value="2">2 Người</option>
+            <option value="3">3 Người</option>
+            <option value="4">4 Người</option>
+          </select>
+        </div>
+        <button id="btn-start-solo" class="btn-primary full-width">Bắt Đầu Trận Chiến</button>
+      </div>
+
+      <!-- Tab: Host Online -->
+      <div id="tab-host" class="tab-content">
+        <div id="host-setup-step">
+          <div class="form-row">
+            <label>Chọn Bản Đồ Chiến Trường</label>
+            <select id="host-map-select">
+              <option value="sky">🏝️ Quần Đảo Bay (5 Đại Lục · 30 vùng)</option>
+              <option value="world">🌍 Bản Đồ Thế Giới — Risk Cổ Điển (6 Châu Lục · 30 vùng)</option>
+              <option value="three_kingdoms">🐉 Tam Quốc Chí — Ngụy · Thục · Ngô (5 Đại Vùng · 28 vùng)</option>
+            </select>
+          </div>
+          <div class="form-row">
+            <label>Tên Chủ Phòng</label>
+            <input type="text" id="host-player-name" value="Chủ Phòng" maxlength="18" />
+          </div>
+          <button id="btn-create-room" class="btn-primary full-width">Tạo Mã Phòng P2P</button>
+        </div>
+
+        <div id="host-room-step" class="hidden">
+          <div class="room-code-box">
+            <div>
+              <span class="room-label">MÃ PHÒNG:</span>
+              <strong id="display-room-code">----</strong>
+            </div>
+            <button id="btn-copy-link" class="btn-secondary btn-sm">Sao chép Link mời</button>
+          </div>
+          <p class="hint-text">Gửi link hoặc mã phòng cho bạn bè. Có thể thêm Bot AI vào các vị trí trống!</p>
+
+          <div class="lobby-slots-header">
+            <span>Danh sách người chơi (2 - 6)</span>
+            <button id="btn-add-bot-slot" class="btn-secondary btn-sm">+ Thêm Bot AI</button>
+          </div>
+          <div id="host-slots-list" class="slots-list"></div>
+
+          <div class="lobby-actions">
+            <button id="btn-cancel-host" class="btn-ghost">Hủy phòng</button>
+            <button id="btn-start-online" class="btn-primary">Bắt Đầu Game</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- Tab: Join Online -->
+      <div id="tab-join" class="tab-content">
+        <div class="form-row">
+          <label>Tên của bạn</label>
+          <input type="text" id="join-player-name" value="Người Chơi" maxlength="18" />
+        </div>
+        <div class="form-row">
+          <label>Mã phòng</label>
+          <input type="text" id="join-room-code" placeholder="VD: A1B2" maxlength="8" style="text-transform: uppercase;" />
+        </div>
+        <button id="btn-join-room" class="btn-primary full-width">Kết Nối Vào Phòng</button>
+        <div id="join-status" class="status-msg"></div>
+
+        <div id="client-waiting-box" class="hidden">
+          <div class="slots-list" id="client-slots-list"></div>
+          <p class="hint-text">Đang chờ chủ phòng bắt đầu trận đấu...</p>
+        </div>
+      </div>
+
+      <div class="lobby-footer">
+        <span>Chạy trực tiếp trên trình duyệt &amp; GitHub Pages (WebRTC P2P)</span>
+      </div>
+    </div>
+  </div>
+
+  <!-- IN-GAME HUD -->
+  <div id="game-hud" class="hidden">
+    <!-- Top Bar -->
+    <header class="top-bar glass-panel">
+      <div class="top-left">
+        <span class="hud-logo">SKYRISK 3D</span>
+        <span id="turn-badge" class="badge">Lượt 1</span>
+        <span id="phase-badge" class="badge phase-reinforce">TĂNG VIỆN</span>
+        <span id="turn-timer-badge" class="badge timer-badge" title="Thời gian còn lại của lượt">⏱️ 45s</span>
+      </div>
+      <div class="top-center" id="active-player-banner">
+        <span class="color-dot" id="active-player-dot"></span>
+        <span id="active-player-text">Đang tải...</span>
+      </div>
+      <div class="top-right">
+        <button id="btn-reset-cam" class="btn-secondary btn-sm" title="Đặt lại góc nhìn toàn cảnh (WASD/Mũi tên/Chuột phải để trượt map)">🌍 Toàn Cảnh</button>
+        <button id="btn-cam-follow" class="btn-secondary btn-sm" style="border-color:#fbbf24;" title="Bật/Tắt chế độ tự động theo dõi & Spotlight hành động">🎥 Theo Dõi</button>
+        <button id="btn-toggle-hud" class="btn-secondary btn-sm" title="Ẩn/Hiện các bảng 2 bên để xem rõ bản đồ">👁️ Bảng</button>
+        <button id="btn-toggle-names" class="btn-secondary btn-sm" title="Hiện/Ẩn tên tất cả vùng đất">🏷️ Tên</button>
+        <button id="btn-toggle-minimap" class="btn-secondary btn-sm" title="Mở/Đóng bản đồ phẳng 2D">🗺️ Bản Đồ 2D</button>
+        <button id="btn-bot-speed" class="btn-secondary btn-sm" title="Tốc độ hành động của Bot">🤖 1x</button>
+        <button id="btn-units" class="btn-secondary btn-sm" title="Xem model quân 3D">🛡️ Quân</button>
+        <button id="btn-cards" class="btn-secondary btn-sm" title="Thẻ bài Risk">🃏 (<span id="card-count">0</span>)</button>
+        <button id="btn-continents" class="btn-ghost btn-sm" title="Xem thưởng 5 châu lục">🏆</button>
+        <button id="btn-sound" class="btn-ghost btn-sm" title="Bật/Tắt âm thanh">🔊</button>
+        <button id="btn-help" class="btn-ghost btn-sm" title="Hướng dẫn">❓</button>
+        <button id="btn-leave-game" class="btn-ghost btn-sm" title="Thoát ra sảnh">🚪</button>
+      </div>
+    </header>
+
+    <!-- Left Panel: Players + Owned Territories -->
+    <aside class="players-panel glass-panel">
+      <h3>Các Phe Tham Chiến</h3>
+      <div id="players-list"></div>
+
+      <h3 style="margin-top:12px;">Đảo Của Bạn (<span id="owned-count">0</span>)</h3>
+      <div id="owned-islands-list" class="owned-islands-list"></div>
+    </aside>
+
+    <!-- Right Panel: Links Inspector + Combat Log -->
+    <aside class="log-panel glass-panel">
+      <div id="links-inspector" class="links-inspector hidden">
+        <h3 id="inspector-title">Liên Kết Đảo</h3>
+        <div id="inspector-links" class="inspector-links"></div>
+      </div>
+      <h3>Nhật Ký Chiến Trường</h3>
+      <div id="combat-log"></div>
+    </aside>
+
+    <!-- 2D FLAT STRATEGIC MAP PANEL -->
+    <div id="minimap-panel" class="minimap-panel glass-panel">
+      <div class="minimap-header">
+        <span id="minimap-title">🗺️ Bản Đồ Phẳng</span>
+        <button id="btn-close-minimap" class="btn-ghost btn-sm" style="padding:2px 6px;">✕</button>
+      </div>
+      <svg id="flat-map-svg" viewBox="-50 -42 100 86"></svg>
+      <div class="minimap-legend">
+        <span><i style="background:#ef4444"></i>⚔️ Công</span>
+        <span><i style="background:#38bdf8"></i>🛡️ Điều</span>
+        <span><i style="background:#fbbf24"></i>⛩️ Cầu Ải</span>
+      </div>
+    </div>
+
+    <!-- CARD-SLAM CLASH BANNER (Hiệu ứng đập thẻ bài kết quả giao tranh / điều quân) -->
+    <div id="clash-banner" class="clash-banner hidden">
+      <div class="clash-card" id="clash-card-inner">
+        <div class="clash-type-tag" id="clash-type-tag">⚔️ GIAO TRANH</div>
+        <div class="clash-matchup">
+          <div class="clash-fighter" id="clash-left"></div>
+          <div class="clash-vs" id="clash-vs-icon">⚔️</div>
+          <div class="clash-fighter" id="clash-right"></div>
+        </div>
+        <div class="clash-dice-strip" id="clash-dice-strip"></div>
+        <div class="clash-result-line" id="clash-result-line"></div>
+      </div>
+    </div>
+
+    <!-- Bottom Action Bar -->
+    <footer class="action-bar glass-panel">
+      <div id="action-instruction" class="action-instruction">
+        Chọn một hòn đảo của bạn để đặt quân tăng viện.
+      </div>
+      <div class="action-controls">
+        <div id="reinforce-controls" class="control-group hidden">
+          <span>Quân còn lại: <strong id="reinforce-left">0</strong></span>
+          <label class="inline-toggle">
+            <input type="checkbox" id="chk-place-5" /> Đặt nhanh x5
+          </label>
+        </div>
+
+        <div id="attack-controls" class="control-group hidden">
+          <span id="attack-selection-info">Chọn đảo của bạn để xuất quân</span>
+          <div id="dice-selector" class="hidden">
+            <span>Số xúc xắc:</span>
+            <button class="dice-btn" data-dice="1">1</button>
+            <button class="dice-btn" data-dice="2">2</button>
+            <button class="dice-btn active" data-dice="3">3</button>
+            <button id="btn-execute-attack" class="btn-danger">⚔️ Tấn Công!</button>
+          </div>
+        </div>
+
+        <div id="fortify-controls" class="control-group hidden">
+          <span id="fortify-selection-info">Chọn đảo nguồn để điều quân</span>
+          <div id="fortify-slider-wrap" class="hidden">
+            <input type="range" id="fortify-range" min="1" max="1" value="1" />
+            <strong id="fortify-amount-val">1</strong>
+            <button id="btn-execute-fortify" class="btn-primary btn-sm">Điều Quân</button>
+          </div>
+        </div>
+
+        <button id="btn-next-phase" class="btn-primary">Qua Pha Tiếp Theo ➔</button>
+      </div>
+    </footer>
+  </div>
+
+  <!-- DICE RESULT / CONQUEST MODAL -->
+  <div id="dice-modal" class="modal hidden">
+    <div class="modal-card glass-panel">
+      <h3 id="dice-modal-title">Kết Quả Giao Tranh</h3>
+      <div class="dice-arena">
+        <div class="dice-side">
+          <span id="atk-name">Tấn công</span>
+          <div id="atk-dice-row" class="dice-row"></div>
+        </div>
+        <div class="vs-badge">VS</div>
+        <div class="dice-side">
+          <span id="def-name">Phòng thủ</span>
+          <div id="def-dice-row" class="dice-row"></div>
+        </div>
+      </div>
+      <p id="dice-outcome-text" class="outcome-text"></p>
+
+      <div id="conquest-move-box" class="hidden">
+        <p>Chiếm đảo thành công! Chọn số quân tiến vào đảo mới:</p>
+        <div class="slider-row">
+          <input type="range" id="conquest-range" min="1" max="1" value="1" />
+          <strong id="conquest-amount-val">1</strong>
+        </div>
+        <button id="btn-confirm-conquest" class="btn-primary full-width">Xác Nhận Đóng Quân</button>
+      </div>
+
+      <button id="btn-close-dice" class="btn-secondary full-width">Đóng</button>
+    </div>
+  </div>
+
+  <!-- RISK CARDS MODAL -->
+  <div id="cards-modal" class="modal hidden">
+    <div class="modal-card glass-panel">
+      <h3>Thẻ Bài Chiến Thuật</h3>
+      <p class="hint-text">Đổi 3 thẻ giống nhau hoặc 3 thẻ khác loại (Bộ binh, Kỵ binh, Pháo binh) để nhận quân tăng viện! Thưởng hiện tại: <strong id="next-trade-bonus">+4</strong> quân.</p>
+      <div id="cards-grid" class="cards-grid"></div>
+      <div class="modal-actions">
+        <button id="btn-trade-cards" class="btn-primary" disabled>Đổi Bộ Thẻ (+4 Quân)</button>
+        <button id="btn-close-cards" class="btn-ghost">Đóng</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- CONTINENTS MODAL -->
+  <div id="continents-modal" class="modal hidden">
+    <div class="modal-card glass-panel">
+      <h3>Thưởng Chiếm Trọn Cụm Đảo</h3>
+      <div id="continents-list" class="continents-list"></div>
+      <button id="btn-close-continents" class="btn-secondary full-width">Đóng</button>
+    </div>
+  </div>
+
+  <!-- HELP MODAL -->
+  <div id="help-modal" class="modal hidden">
+    <div class="modal-card glass-panel">
+      <h3>Hướng Dẫn Chơi SkyRisk 3D</h3>
+      <ul class="help-list">
+        <li><strong>Điều khiển Camera:</strong> Kéo chuột trái để xoay góc nhìn 3D, cuộn chuột để phóng to/thu nhỏ, chuột phải để di chuyển bản đồ.</li>
+        <li><strong>1. Tăng Viện:</strong> Đầu lượt nhận quân dựa trên số đảo (tối thiểu 3) + thưởng cụm đảo + đổi thẻ. Click vào đảo của bạn để đặt quân.</li>
+        <li><strong>2. Tấn Công:</strong> Chọn đảo của bạn (có &ge; 2 quân), sau đó chọn đảo liền kề của địch (nối bằng cầu) để đổ xúc xắc tấn công. Chiếm ít nhất 1 đảo mỗi lượt sẽ nhận 1 Thẻ Bài!</li>
+        <li><strong>3. Điều Quân:</strong> Cuối lượt có thể chuyển quân từ 1 đảo sang đảo khác cùng phe nếu có đường nối liên thông qua các đảo của bạn.</li>
+      </ul>
+      <button id="btn-close-help" class="btn-primary full-width">Đã Hiểu</button>
+    </div>
+  </div>
+
+  <!-- UNIT SHOWCASE MODAL -->
+  <div id="units-modal" class="modal hidden">
+    <div class="modal-card glass-panel" style="max-width:480px;">
+      <h3>3 Quân Chủng 3D &amp; Công Trình</h3>
+      <div class="unit-tabs">
+        <button class="unit-tab-btn active" data-unit="hd2d_infantry">⚔️ Bộ Binh</button>
+        <button class="unit-tab-btn" data-unit="hd2d_cavalry">🐎 Kỵ Binh</button>
+        <button class="unit-tab-btn" data-unit="hd2d_artillery">🪨 Pháo Binh</button>
+        <button class="unit-tab-btn" data-unit="stack_barracks">⛺ Doanh Trại</button>
+      </div>
+      <div id="unit-preview-canvas" class="unit-preview-box"></div>
+      <p id="unit-preview-desc" class="hint-text" style="text-align:center;margin-top:8px;">
+        Bộ Binh — Hiệp sĩ kiếm khiên, đồn trú ở mọi vùng đất từ 1 quân. Kéo chuột để xoay 3D.
+      </p>
+      <a href="troops-preview.html" target="_blank" class="hint-text" style="display:block;text-align:center;margin:0 0 8px;">Mở trang xem trước đầy đủ (chọn hành động, màu phe) ↗</a>
+      <button id="btn-close-units" class="btn-secondary full-width">Đóng</button>
+    </div>
+  </div>
+
+  <!-- GAME OVER MODAL -->
+  <div id="gameover-modal" class="modal hidden">
+    <div class="modal-card glass-panel victory-card">
+      <div class="trophy">👑</div>
+      <h2 id="winner-title">CHIẾN THẮNG!</h2>
+      <p id="winner-subtitle"></p>
+      <button id="btn-play-again" class="btn-primary full-width">Quay Lại Sảnh Chính</button>
+    </div>
+  </div>
+
+  <script type="module" src="js/main.js"></script>
+  <script>
+    // Mở bằng cách bấm đúp (file://) thì trình duyệt chặn module JS & model 3D → hướng dẫn chạy qua máy chủ cục bộ
+    if (location.protocol === 'file:') {
+      const d = document.createElement('div');
+      d.style.cssText = 'position:fixed;inset:0;z-index:99999;display:grid;place-items:center;background:rgba(2,6,23,.92);color:#fde68a;font:15px/1.7 system-ui,sans-serif;text-align:left;padding:24px';
+      d.innerHTML = '<div style="max-width:560px"><b style="font-size:18px">⚠️ Game đang mở trực tiếp từ ổ đĩa (file://)</b><br>' +
+        'Trình duyệt chặn tải code và model 3D khi mở kiểu này. Hãy bấm đúp <b>chay-game.bat</b> trong thư mục <b>risk-3d-game</b>, ' +
+        'rồi vào <b>http://localhost:8765/index.html</b>.<br><span style="color:#94a3b8">Hoặc dùng “Open with Live Server” trong VS Code / Antigravity.</span></div>';
+      document.body.appendChild(d);
+    }
+  </script>
+</body>
+</html>

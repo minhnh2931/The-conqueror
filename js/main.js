@@ -1,0 +1,1348 @@
+import { PLAYER_COLORS, CONTINENTS, TERRITORIES, GATE_BRIDGES, MAPS, ACTIVE_MAP_ID, setActiveMap } from './mapData.js';
+import { IslandScene3D, UnitShowcase3D } from './scene3d.js';
+import {
+  createInitialGameState,
+  applyGameAction,
+  getTerritoryMeta,
+  getConnectedOwnedTerritories,
+  getTradeBonus,
+  isValidCardSet,
+} from './gameEngine.js';
+import { computeNextBotAction } from './ai.js';
+import { P2PNetwork } from './network.js';
+import { soundFX } from './sound.js';
+
+const BOT_NAMES = ['Bot Hải Tặc', 'Bot Bão Tố', 'Bot Băng Giá', 'Bot Hỏa Long', 'Bot Thiên Sứ'];
+
+// Trạng thái ứng dụng
+let gameState = null;
+let mode = 'solo'; // 'solo' | 'passplay' | 'online_host' | 'online_client'
+let myPeerId = null;
+let selectedTerritoryId = null;
+let targetTerritoryId = null;
+let selectedDiceCount = 3;
+let selectedCardIndices = new Set();
+let botTimer = null;
+let turnTimerInterval = null;
+let turnTimeLeft = 45;
+let botSpeedMode = '1x'; // '1x' (1800ms) | '2x' (900ms) | 'pause'
+let clashHideTimer = null;
+let battleBusyUntil = 0; // đang diễn trận giao tranh tới thời điểm này (performance.now ms)
+const battleBusy = () => performance.now() < battleBusyUntil;
+// Nhật ký trận: giữ bản cũ cho tới khi xúc xắc lăn & so xong, tránh lộ kết quả trước
+let logHoldUntil = 0;
+let lastShownLogs = [];
+let activeBotActionArrow = null; // { fromId, toId, kind }
+let hostSlots = [];
+
+const net = new P2PNetwork();
+
+// Khởi tạo 3D Scene ngay ở nền
+const scene3d = new IslandScene3D(
+  document.getElementById('canvas-container'),
+  document.getElementById('labels-layer'),
+  onTerritoryClicked
+);
+// Gỡ lỗi: mở index.html?debug để truy cập scene3d từ console
+if (new URLSearchParams(location.search).has('debug')) {
+  window.__scene3d = scene3d;
+  window.__game = { state: () => gameState, act: (a) => dispatchAction(a), busy: () => battleBusy() };
+}
+
+// Preview state đẹp mắt khi ở ngoài sảnh
+scene3d.syncState(
+  createInitialGameState([
+    { id: 'p0', name: 'Đỏ', colorIndex: 0, isBot: true },
+    { id: 'p1', name: 'Xanh', colorIndex: 1, isBot: true },
+    { id: 'p2', name: 'Vàng', colorIndex: 2, isBot: true },
+    { id: 'p3', name: 'Lục', colorIndex: 3, isBot: true },
+  ])
+);
+
+// ================== DOM ELEMENTS ==================
+const lobbyOverlay = document.getElementById('lobby-overlay');
+const gameHud = document.getElementById('game-hud');
+
+// Tabs
+document.querySelectorAll('.tab-btn').forEach((btn) => {
+  btn.addEventListener('click', () => {
+    document.querySelectorAll('.tab-btn').forEach((b) => b.classList.remove('active'));
+    document.querySelectorAll('.tab-content').forEach((c) => c.classList.remove('active'));
+    btn.classList.add('active');
+    document.getElementById(`tab-${btn.dataset.tab}`).classList.add('active');
+  });
+});
+
+// Đổi bản đồ xem trước ngay ngoài sảnh khi chọn dropdown
+function previewMapChoice(mapId) {
+  setActiveMap(mapId);
+  scene3d.rebuildMap();
+  scene3d.syncState(
+    createInitialGameState([
+      { id: 'p0', name: 'Đỏ', colorIndex: 0, isBot: true },
+      { id: 'p1', name: 'Xanh', colorIndex: 1, isBot: true },
+      { id: 'p2', name: 'Vàng', colorIndex: 2, isBot: true },
+      { id: 'p3', name: 'Lục', colorIndex: 3, isBot: true },
+    ])
+  );
+}
+
+const soloMapSelect = document.getElementById('solo-map-select');
+const hostMapSelect = document.getElementById('host-map-select');
+soloMapSelect.addEventListener('change', () => {
+  hostMapSelect.value = soloMapSelect.value;
+  previewMapChoice(soloMapSelect.value);
+});
+hostMapSelect.addEventListener('change', () => {
+  soloMapSelect.value = hostMapSelect.value;
+  previewMapChoice(hostMapSelect.value);
+});
+
+// Solo mode toggle
+const soloModeSelect = document.getElementById('solo-mode-select');
+const soloHumanRow = document.getElementById('solo-human-count-row');
+soloModeSelect.addEventListener('change', () => {
+  soloHumanRow.classList.toggle('hidden', soloModeSelect.value !== 'passplay');
+});
+
+document.getElementById('btn-start-solo').addEventListener('click', () => {
+  soundFX.playClick();
+  const totalCount = parseInt(document.getElementById('solo-player-count').value, 10);
+  const baseName = document.getElementById('solo-player-name').value.trim() || 'Chỉ Huy 1';
+  const isPassPlay = soloModeSelect.value === 'passplay';
+  const humanCount = isPassPlay
+    ? Math.min(totalCount, parseInt(document.getElementById('solo-human-count').value, 10))
+    : 1;
+
+  mode = isPassPlay ? 'passplay' : 'solo';
+  const configs = [];
+  for (let i = 0; i < totalCount; i++) {
+    const isHuman = i < humanCount;
+    configs.push({
+      id: `p_${i}`,
+      name: isHuman ? (i === 0 ? baseName : `Người Chơi ${i + 1}`) : BOT_NAMES[i % BOT_NAMES.length],
+      colorIndex: i,
+      isBot: !isHuman,
+      peerId: null,
+    });
+  }
+  const mapId = soloMapSelect.value || 'sky';
+  setActiveMap(mapId);
+  scene3d.rebuildMap();
+  startNewGame(configs);
+});
+
+// ================== ONLINE HOST ==================
+function renderSlotsList(containerId, slots, canRemove) {
+  const el = document.getElementById(containerId);
+  el.innerHTML = '';
+  slots.forEach((s, idx) => {
+    const color = PLAYER_COLORS[s.colorIndex % PLAYER_COLORS.length];
+    const row = document.createElement('div');
+    row.className = 'slot-item';
+    row.innerHTML = `
+      <div class="slot-left">
+        <span class="color-dot" style="background:${color.hex}"></span>
+        <strong>${s.name}</strong>
+        <span class="slot-tag">${s.isBot ? '🤖 Bot AI' : s.isHost ? '👑 Chủ phòng' : '👤 Online'}</span>
+      </div>
+      ${canRemove && idx > 0 ? `<button class="btn-ghost btn-sm" data-remove="${idx}">✕</button>` : ''}
+    `;
+    el.appendChild(row);
+  });
+
+  if (canRemove) {
+    el.querySelectorAll('[data-remove]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const i = parseInt(btn.dataset.remove, 10);
+        hostSlots.splice(i, 1);
+        hostSlots.forEach((s, idx) => (s.colorIndex = idx));
+        renderSlotsList('host-slots-list', hostSlots, true);
+        net.broadcastLobby(hostSlots);
+      });
+    });
+  }
+}
+
+document.getElementById('btn-create-room').addEventListener('click', async () => {
+  soundFX.playClick();
+  const hostName = document.getElementById('host-player-name').value.trim() || 'Chủ Phòng';
+  const btn = document.getElementById('btn-create-room');
+  btn.disabled = true;
+  btn.textContent = 'Đang tạo phòng...';
+
+  try {
+    const code = await net.createRoom();
+    mode = 'online_host';
+    myPeerId = net.myPeerId;
+    hostSlots = [
+      { id: 'host', name: hostName, colorIndex: 0, isBot: false, isHost: true, peerId: myPeerId },
+      { id: 'bot_1', name: BOT_NAMES[0], colorIndex: 1, isBot: true, isHost: false, peerId: null },
+    ];
+    document.getElementById('display-room-code').textContent = code;
+    document.getElementById('host-setup-step').classList.add('hidden');
+    document.getElementById('host-room-step').classList.remove('hidden');
+    renderSlotsList('host-slots-list', hostSlots, true);
+  } catch (err) {
+    alert('Không thể tạo phòng P2P: ' + err.message);
+  } finally {
+    btn.disabled = false;
+    btn.textContent = 'Tạo Mã Phòng P2P';
+  }
+});
+
+document.getElementById('btn-copy-link').addEventListener('click', () => {
+  const url = `${window.location.origin}${window.location.pathname}?room=${net.roomCode}`;
+  navigator.clipboard?.writeText(url);
+  const btn = document.getElementById('btn-copy-link');
+  btn.textContent = 'Đã sao chép!';
+  setTimeout(() => (btn.textContent = 'Sao chép Link mời'), 1800);
+});
+
+document.getElementById('btn-add-bot-slot').addEventListener('click', () => {
+  if (hostSlots.length >= 6) return alert('Tối đa 6 phe!');
+  const idx = hostSlots.length;
+  hostSlots.push({
+    id: `bot_${Date.now()}`,
+    name: BOT_NAMES[idx % BOT_NAMES.length],
+    colorIndex: idx,
+    isBot: true,
+    isHost: false,
+    peerId: null,
+  });
+  renderSlotsList('host-slots-list', hostSlots, true);
+  net.broadcastLobby(hostSlots);
+});
+
+document.getElementById('btn-cancel-host').addEventListener('click', () => {
+  net.disconnect();
+  document.getElementById('host-room-step').classList.add('hidden');
+  document.getElementById('host-setup-step').classList.remove('hidden');
+});
+
+document.getElementById('btn-start-online').addEventListener('click', () => {
+  if (hostSlots.length < 2) return alert('Cần ít nhất 2 phe để bắt đầu!');
+  soundFX.playTurn();
+  const mapId = hostMapSelect.value || 'sky';
+  setActiveMap(mapId);
+  scene3d.rebuildMap();
+  startNewGame(hostSlots);
+  net.broadcastState(gameState, null);
+});
+
+// ================== ONLINE CLIENT ==================
+document.getElementById('btn-join-room').addEventListener('click', async () => {
+  const name = document.getElementById('join-player-name').value.trim() || 'Người Chơi';
+  const code = document.getElementById('join-room-code').value.trim().toUpperCase();
+  const statusEl = document.getElementById('join-status');
+  if (!code) {
+    statusEl.textContent = 'Vui lòng nhập mã phòng.';
+    return;
+  }
+  statusEl.textContent = 'Đang kết nối tới chủ phòng...';
+
+  try {
+    myPeerId = await net.joinRoom(code, name);
+    mode = 'online_client';
+    statusEl.textContent = `Đã vào phòng ${code}!`;
+    document.getElementById('client-waiting-box').classList.remove('hidden');
+  } catch (err) {
+    statusEl.textContent = 'Không thể kết nối: ' + (err.message || 'Kiểm tra lại mã phòng.');
+  }
+});
+
+// Network callbacks
+net.onClientJoin = (peerId, name) => {
+  if (hostSlots.length >= 6) {
+    // Thay thế 1 Bot nếu phòng đầy
+    const botIdx = hostSlots.findIndex((s) => s.isBot);
+    if (botIdx !== -1) {
+      hostSlots[botIdx] = {
+        id: peerId,
+        name: name || `Người Chơi`,
+        colorIndex: botIdx,
+        isBot: false,
+        isHost: false,
+        peerId,
+      };
+    }
+  } else {
+    hostSlots.push({
+      id: peerId,
+      name: name || `Người Chơi`,
+      colorIndex: hostSlots.length,
+      isBot: false,
+      isHost: false,
+      peerId,
+    });
+  }
+  renderSlotsList('host-slots-list', hostSlots, true);
+  net.broadcastLobby(hostSlots);
+};
+
+net.onClientLeave = (peerId) => {
+  if (!gameState) {
+    hostSlots = hostSlots.filter((s) => s.peerId !== peerId);
+    hostSlots.forEach((s, i) => (s.colorIndex = i));
+    renderSlotsList('host-slots-list', hostSlots, true);
+    net.broadcastLobby(hostSlots);
+  }
+};
+
+net.onLobbyUpdate = (slots) => {
+  renderSlotsList('client-slots-list', slots, false);
+};
+
+net.onClientAction = (peerId, action) => {
+  if (!gameState || mode !== 'online_host') return;
+  const currPlayer = gameState.players[gameState.currentPlayerIndex];
+  if (currPlayer.peerId !== peerId) return;
+  executeAndBroadcast(gameState.currentPlayerIndex, action);
+};
+
+net.onStateSync = (newState, event) => {
+  if (newState.mapId && newState.mapId !== ACTIVE_MAP_ID) {
+    setActiveMap(newState.mapId);
+    scene3d.rebuildMap();
+  }
+  gameState = newState;
+  lobbyOverlay.classList.remove('active');
+  gameHud.classList.remove('hidden');
+  handleGameEvent(event);
+  refreshUI();
+};
+
+net.onError = (msg) => {
+  console.warn('P2P:', msg);
+};
+
+// Tự động điền mã phòng nếu mở qua link ?room=XXXX
+const urlParams = new URLSearchParams(window.location.search);
+const roomParam = urlParams.get('room');
+if (roomParam) {
+  document.querySelector('[data-tab="join"]').click();
+  document.getElementById('join-room-code').value = roomParam.toUpperCase();
+}
+
+// ================== GAME FLOW ==================
+function startNewGame(playerConfigs) {
+  clearTimeout(botTimer);
+  gameState = createInitialGameState(playerConfigs);
+  selectedTerritoryId = null;
+  targetTerritoryId = null;
+  selectedCardIndices.clear();
+
+  lobbyOverlay.classList.remove('active');
+  gameHud.classList.remove('hidden');
+  resetTurnTimer();
+  refreshUI();
+  scheduleBotIfNeeded();
+}
+
+function resetTurnTimer() {
+  clearInterval(turnTimerInterval);
+  turnTimeLeft = 45;
+  updateTimerBadge();
+  turnTimerInterval = setInterval(() => {
+    if (!gameState || gameState.phase === 'GAME_OVER') {
+      clearInterval(turnTimerInterval);
+      return;
+    }
+    if (botSpeedMode === 'pause') return;
+    turnTimeLeft = Math.max(0, turnTimeLeft - 1);
+    updateTimerBadge();
+
+    // Hết giờ ở lượt người thật: tự động chuyển pha/kết thúc lượt
+    if (turnTimeLeft === 0 && isMyTurn() && !gameState.pendingConquest) {
+      if (gameState.phase === 'REINFORCE' && gameState.reinforcementsLeft > 0) {
+        const owned = TERRITORIES.find((t) => gameState.territories[t.id].owner === gameState.currentPlayerIndex);
+        if (owned) dispatchAction({ type: 'PLACE_TROOPS', territoryId: owned.id, amount: gameState.reinforcementsLeft });
+      } else {
+        selectedTerritoryId = null;
+        targetTerritoryId = null;
+        dispatchAction({ type: 'END_PHASE' });
+      }
+      turnTimeLeft = 45;
+    }
+  }, 1000);
+}
+
+function updateTimerBadge() {
+  const el = document.getElementById('turn-timer-badge');
+  if (el) el.textContent = `⏱️ ${turnTimeLeft}s`;
+}
+
+function isMyTurn() {
+  if (!gameState || gameState.phase === 'GAME_OVER') return false;
+  const curr = gameState.players[gameState.currentPlayerIndex];
+  if (curr.isBot) return false;
+  if (mode === 'solo' || mode === 'passplay') return true;
+  if (mode === 'online_host') return curr.peerId === myPeerId;
+  if (mode === 'online_client') return curr.peerId === myPeerId;
+  return false;
+}
+
+function dispatchAction(action) {
+  if (!isMyTurn()) return;
+  if (mode === 'online_client') {
+    net.sendActionToHost(action);
+  } else {
+    executeAndBroadcast(gameState.currentPlayerIndex, action);
+  }
+}
+
+function executeAndBroadcast(playerIndex, action) {
+  const res = applyGameAction(gameState, playerIndex, action);
+  if (!res.ok) {
+    if (res.error) showToast(res.error);
+    return;
+  }
+  if (mode === 'online_host') {
+    net.broadcastState(gameState, res.event || null);
+  }
+  handleGameEvent(res.event || null);
+  refreshUI();
+  scheduleBotIfNeeded();
+}
+
+function scheduleBotIfNeeded() {
+  clearTimeout(botTimer);
+  if (!gameState || gameState.phase === 'GAME_OVER') return;
+  if (mode === 'online_client') return;
+  if (botSpeedMode === 'pause') return;
+
+  const curr = gameState.players[gameState.currentPlayerIndex];
+  if (!curr.isBot) return;
+
+  // Chờ trận giao tranh đang diễn kết thúc rồi bot mới đi nước tiếp
+  const base = botSpeedMode === '2x' ? 900 : 1850;
+  const delay = Math.max(base, battleBusyUntil - performance.now() + 350);
+  botTimer = setTimeout(() => {
+    if (botSpeedMode === 'pause') return;
+    const action = computeNextBotAction(gameState, gameState.currentPlayerIndex);
+    if (action) {
+      executeAndBroadcast(gameState.currentPlayerIndex, action);
+    }
+  }, delay);
+}
+
+let clashRevealTimer = null;
+function showClashBanner({ kind, leftTitle, rightTitle, diceText, resultText, dice, holdMs = 2400, revealMs = 0 }) {
+  const banner = document.getElementById('clash-banner');
+  const card = document.getElementById('clash-card-inner');
+  card.className = `clash-card ${kind === 'fortify' ? 'fortify-slam' : ''}`;
+  document.getElementById('clash-type-tag').textContent =
+    kind === 'fortify' ? '🛡️ ĐIỀU QUÂN CHIẾN THUẬT' : '🔥 GIAO TRANH ĐẪM MÁU';
+  document.getElementById('clash-left').textContent = leftTitle;
+  document.getElementById('clash-right').textContent = rightTitle;
+  document.getElementById('clash-vs-icon').textContent = kind === 'fortify' ? '🛡️➔' : '⚔️';
+  const strip = document.getElementById('clash-dice-strip');
+  strip.textContent = diceText || '';
+  if (dice) animateBannerDice(strip, dice, holdMs);
+  // Dòng kết quả chỉ hiện khi xúc xắc đã lăn và so xong
+  const resultEl = document.getElementById('clash-result-line');
+  clearTimeout(clashRevealTimer);
+  resultEl.textContent = resultText;
+  resultEl.classList.remove('revealed');
+  if (revealMs > 0) {
+    resultEl.classList.add('pending');
+    clashRevealTimer = setTimeout(() => {
+      resultEl.classList.remove('pending');
+      void resultEl.offsetWidth;
+      resultEl.classList.add('revealed');
+    }, revealMs);
+  } else {
+    resultEl.classList.remove('pending');
+  }
+
+  // Trigger lại animation đập thẻ bài
+  banner.classList.add('hidden');
+  void banner.offsetWidth;
+  banner.classList.remove('hidden');
+
+  clearTimeout(clashHideTimer);
+  clashHideTimer = setTimeout(() => {
+    banner.classList.add('hidden');
+  }, Math.max(2400, holdMs));
+}
+
+// Xúc xắc trên thẻ giao tranh: nhảy số ~0.9s rồi dừng đúng kết quả, sau đó tô thắng/thua từng cặp
+let bannerDiceTimer = null;
+function animateBannerDice(strip, { atkRolls, defRolls }, holdMs) {
+  clearInterval(bannerDiceTimer);
+  const k = holdMs > 0 ? Math.min(1, holdMs / 6100) : 1;
+  const face = (side, i) => `<span class="mini-die ${side}" data-side="${side}" data-i="${i}">?</span>`;
+  strip.innerHTML =
+    atkRolls.map((_, i) => face('atk', i)).join('') + '<span class="mini-vs">VS</span>' + defRolls.map((_, i) => face('def', i)).join('');
+  const els = [...strip.querySelectorAll('.mini-die')];
+  const t0 = performance.now();
+  bannerDiceTimer = setInterval(() => {
+    const t = performance.now() - t0;
+    if (t < 900 * k) {
+      els.forEach((el) => (el.textContent = 1 + Math.floor(Math.random() * 6)));
+      return;
+    }
+    clearInterval(bannerDiceTimer);
+    els.forEach((el) => {
+      const rolls = el.dataset.side === 'atk' ? atkRolls : defRolls;
+      el.textContent = rolls[+el.dataset.i];
+      el.classList.add('landed');
+    });
+    const pairs = Math.min(atkRolls.length, defRolls.length);
+    for (let i = 0; i < pairs; i++) {
+      setTimeout(() => {
+        const atkWin = atkRolls[i] > defRolls[i];
+        strip.querySelector(`[data-side="atk"][data-i="${i}"]`)?.classList.add(atkWin ? 'win' : 'lose');
+        strip.querySelector(`[data-side="def"][data-i="${i}"]`)?.classList.add(atkWin ? 'lose' : 'win');
+      }, (250 + i * 400) * k);
+    }
+  }, 70);
+}
+
+function handleGameEvent(event) {
+  if (!event) return;
+  const curr = gameState.players[gameState.currentPlayerIndex];
+
+  if (event.type === 'PLACE') {
+    soundFX.playPlace();
+    activeBotActionArrow = null;
+    scene3d.showTroopGainPopup(event.territoryId, event.amount || 1);
+    scene3d.spotlightAction(event.territoryId, 0x4ade80, false);
+  } else if (event.type === 'TURN_CHANGE') {
+    soundFX.playTurn();
+    selectedTerritoryId = null;
+    targetTerritoryId = null;
+    activeBotActionArrow = null;
+    resetTurnTimer();
+  } else if (event.type === 'FORTIFY_RESULT') {
+    soundFX.playMarching();
+    selectedTerritoryId = null;
+    targetTerritoryId = null;
+    activeBotActionArrow = { fromId: event.fromId, toId: event.toId, kind: 'fortify' };
+    const mover = gameState.players[gameState.territories[event.toId]?.owner ?? gameState.currentPlayerIndex];
+    const moverColor = PLAYER_COLORS[mover?.colorIndex ?? 0]?.three || 0x38bdf8;
+    scene3d.triggerFortifyMarch(event.fromId, event.toId, moverColor);
+    scene3d.showTroopGainPopup(event.toId, event.amount || 1);
+    scene3d.spotlightAction(event.toId, 0x38bdf8, true);
+    showClashBanner({
+      kind: 'fortify',
+      leftTitle: getTerritoryMeta(event.fromId).name,
+      rightTitle: getTerritoryMeta(event.toId).name,
+      diceText: `🥾 ${event.playerName} hành quân hỗ trợ +${event.amount} quân`,
+      resultText: '🛡️ Củng cố phòng tuyến thành công!',
+    });
+    resetTurnTimer();
+  } else if (event.type === 'ATTACK_RESULT') {
+    soundFX.playSwordClash();
+    activeBotActionArrow = { fromId: event.fromId, toId: event.toId, kind: 'attack' };
+    const atkOwner = gameState.players[gameState.territories[event.fromId]?.owner ?? gameState.currentPlayerIndex];
+    const defOwner = gameState.players[event.defOwnerIndex ?? gameState.territories[event.toId]?.owner ?? 0];
+    const atkColor = PLAYER_COLORS[atkOwner?.colorIndex ?? 0]?.three || 0xef4444;
+    const defColor = PLAYER_COLORS[defOwner?.colorIndex ?? 0]?.three || 0x3b82f6;
+    // Trận giao tranh có thời lượng: lính hai bên đấu nhau, xúc xắc 3D lăn; game chờ trận xong
+    const fromT = gameState.territories[event.fromId];
+    const toT = gameState.territories[event.toId];
+    const battleMs = scene3d.triggerFieryClash(event.fromId, event.toId, atkColor, defColor, {
+      atkRolls: event.atkRolls,
+      defRolls: event.defRolls,
+      atkLosses: event.atkLosses,
+      defLosses: event.defLosses,
+      conquered: event.conquered,
+      atkTroopsBefore: (fromT?.troops ?? 0) + event.atkLosses,
+      defTroopsBefore: event.conquered ? event.defLosses : (toT?.troops ?? 0) + event.defLosses,
+    }, curr.isBot && botSpeedMode === '2x' ? 1.8 : 1);
+    battleBusyUntil = performance.now() + battleMs;
+    scene3d.spotlightAction(event.toId, 0xf97316, true);
+
+    const fromName = getTerritoryMeta(event.fromId).name;
+    const toName = getTerritoryMeta(event.toId).name;
+    // Thời điểm xúc xắc so xong cặp cuối (khớp nhịp xúc xắc 3D & xúc xắc trên thẻ)
+    const pairs = Math.min(event.atkRolls.length, event.defRolls.length);
+    const revealMs = battleMs > 0 ? (900 + 250 + (pairs - 1) * 400 + 450) * (battleMs / 6100) : 0;
+    if (revealMs > 0) {
+      logHoldUntil = performance.now() + revealMs;
+      setTimeout(refreshUI, revealMs + 20);
+    }
+    showClashBanner({
+      kind: 'attack',
+      leftTitle: `${event.atkName} (${fromName})`,
+      rightTitle: `${event.defName} (${toName})`,
+      diceText: `🎲 Công [${event.atkRolls.join(', ')}]  vs  Thủ [${event.defRolls.join(', ')}]`,
+      dice: battleMs > 0 ? { atkRolls: event.atkRolls, defRolls: event.defRolls } : null,
+      holdMs: battleMs,
+      revealMs,
+      resultText: event.conquered
+        ? `👑 CHIẾM ĐẤT THÀNH CÔNG! (Công -${event.atkLosses}, Thủ -${event.defLosses})`
+        : `💥 Công mất ${event.atkLosses} quân — Thủ mất ${event.defLosses} quân`,
+    });
+
+    if (event.conquered) {
+      setTimeout(() => soundFX.playConquer(), revealMs); // tiếng chiếm đất cũng chờ xúc xắc
+      selectedTerritoryId = null;
+      targetTerritoryId = null;
+    }
+
+    if (!curr.isBot && gameState.pendingConquest) {
+      // Bảng đóng quân hiện sau khi trận giao tranh diễn xong
+      setTimeout(() => showDiceModal(event), Math.max(0, battleBusyUntil - performance.now()));
+    }
+  }
+}
+
+// ================== CLICK TRÊN BẢN ĐỒ 3D ==================
+function onTerritoryClicked(territoryId) {
+  if (!gameState || !isMyTurn()) return;
+  if (gameState.pendingConquest) return;
+  if (battleBusy()) {
+    showToast('⚔️ Trận giao tranh đang diễn ra…');
+    return;
+  }
+
+  const currIdx = gameState.currentPlayerIndex;
+  const tState = gameState.territories[territoryId];
+
+  if (gameState.phase === 'REINFORCE') {
+    if (tState.owner !== currIdx) {
+      showToast('Hãy chọn hòn đảo thuộc quyền kiểm soát của bạn.');
+      return;
+    }
+    const quick5 = document.getElementById('chk-place-5').checked;
+    const amount = quick5 ? Math.min(5, gameState.reinforcementsLeft) : 1;
+    dispatchAction({ type: 'PLACE_TROOPS', territoryId, amount });
+    return;
+  }
+
+  if (gameState.phase === 'ATTACK') {
+    if (!selectedTerritoryId) {
+      if (tState.owner === currIdx && tState.troops >= 2) {
+        soundFX.playClick();
+        selectedTerritoryId = territoryId;
+        targetTerritoryId = null;
+        refreshUI();
+      } else {
+        showToast('Chọn đảo của bạn có ít nhất 2 quân để tấn công.');
+      }
+      return;
+    }
+
+    if (territoryId === selectedTerritoryId) {
+      selectedTerritoryId = null;
+      targetTerritoryId = null;
+      refreshUI();
+      return;
+    }
+
+    const fromMeta = getTerritoryMeta(selectedTerritoryId);
+    if (tState.owner !== currIdx && fromMeta.neighbors.includes(territoryId)) {
+      soundFX.playClick();
+      targetTerritoryId = territoryId;
+      refreshUI();
+    } else if (tState.owner === currIdx && tState.troops >= 2) {
+      soundFX.playClick();
+      selectedTerritoryId = territoryId;
+      targetTerritoryId = null;
+      refreshUI();
+    }
+    return;
+  }
+
+  if (gameState.phase === 'FORTIFY') {
+    if (!selectedTerritoryId) {
+      if (tState.owner === currIdx && tState.troops >= 2) {
+        soundFX.playClick();
+        selectedTerritoryId = territoryId;
+        targetTerritoryId = null;
+        refreshUI();
+      } else {
+        showToast('Chọn đảo nguồn có ít nhất 2 quân.');
+      }
+      return;
+    }
+
+    if (territoryId === selectedTerritoryId) {
+      selectedTerritoryId = null;
+      targetTerritoryId = null;
+      refreshUI();
+      return;
+    }
+
+    const connected = getConnectedOwnedTerritories(gameState, selectedTerritoryId, currIdx);
+    if (connected.has(territoryId)) {
+      soundFX.playClick();
+      targetTerritoryId = territoryId;
+      refreshUI();
+    } else if (tState.owner === currIdx && tState.troops >= 2) {
+      selectedTerritoryId = territoryId;
+      targetTerritoryId = null;
+      refreshUI();
+    }
+  }
+}
+
+// ================== CẬP NHẬT GIAO DIỆN HUD ==================
+function refreshUI() {
+  if (!gameState) return;
+  const currIdx = gameState.currentPlayerIndex;
+  const currPlayer = gameState.players[currIdx];
+  const myTurn = isMyTurn();
+
+  // Tính toán các đảo được highlight trên 3D
+  const highlighted = new Set();
+  if (myTurn && selectedTerritoryId) {
+    if (gameState.phase === 'ATTACK') {
+      const meta = getTerritoryMeta(selectedTerritoryId);
+      meta.neighbors.forEach((nId) => {
+        if (gameState.territories[nId].owner !== currIdx) highlighted.add(nId);
+      });
+    } else if (gameState.phase === 'FORTIFY') {
+      const conn = getConnectedOwnedTerritories(gameState, selectedTerritoryId, currIdx);
+      conn.forEach((id) => highlighted.add(id));
+    }
+  }
+  scene3d.syncState(gameState, selectedTerritoryId, highlighted, targetTerritoryId);
+  if (!myTurn && activeBotActionArrow) {
+    scene3d.addTacticalArrow(
+      activeBotActionArrow.fromId,
+      activeBotActionArrow.toId,
+      activeBotActionArrow.kind
+    );
+  }
+  renderFlatMinimap(currIdx);
+
+  // Top Bar
+  document.getElementById('turn-badge').textContent = `Lượt ${gameState.turn}`;
+  const phaseBadge = document.getElementById('phase-badge');
+  phaseBadge.className = 'badge';
+  if (gameState.phase === 'REINFORCE') {
+    phaseBadge.textContent = 'TĂNG VIỆN';
+    phaseBadge.classList.add('phase-reinforce');
+  } else if (gameState.phase === 'ATTACK') {
+    phaseBadge.textContent = 'TẤN CÔNG';
+    phaseBadge.classList.add('phase-attack');
+  } else if (gameState.phase === 'FORTIFY') {
+    phaseBadge.textContent = 'ĐIỀU QUÂN';
+    phaseBadge.classList.add('phase-fortify');
+  } else {
+    phaseBadge.textContent = 'KẾT THÚC';
+  }
+
+  const pColor = PLAYER_COLORS[currPlayer.colorIndex];
+  document.getElementById('active-player-dot').style.background = pColor.hex;
+  document.getElementById('active-player-text').textContent =
+    myTurn ? `Lượt của bạn (${currPlayer.name})` : `Đang chờ: ${currPlayer.name}`;
+
+  document.getElementById('card-count').textContent = currPlayer.cards.length;
+
+  // Players list
+  const playersList = document.getElementById('players-list');
+  playersList.innerHTML = '';
+  gameState.players.forEach((p, idx) => {
+    const owned = Object.values(gameState.territories).filter((t) => t.owner === idx);
+    const totalTroops = owned.reduce((acc, t) => acc + t.troops, 0);
+    const row = document.createElement('div');
+    row.className = `player-row ${idx === currIdx ? 'active' : ''} ${p.eliminated ? 'eliminated' : ''}`;
+    row.innerHTML = `
+      <div class="player-row-left">
+        <span class="color-dot" style="background:${PLAYER_COLORS[p.colorIndex].hex}"></span>
+        <span class="player-row-name">${p.name}</span>
+      </div>
+      <span class="player-stats">🏝️${owned.length} ⚔️${totalTroops}</span>
+    `;
+    playersList.appendChild(row);
+  });
+
+  // Combat log phân loại rõ Tấn công / Điều quân / Tăng viện / Chiếm đất
+  const logEl = document.getElementById('combat-log');
+  logEl.innerHTML = '';
+  const TAG_MAP = {
+    combat: '<span class="log-tag attack">⚔️ CÔNG</span>',
+    attack: '<span class="log-tag attack">⚔️ CÔNG</span>',
+    fortify: '<span class="log-tag fortify">🛡️ ĐIỀU</span>',
+    reinforce: '<span class="log-tag reinforce">➕ TĂNG</span>',
+    conquest: '<span class="log-tag conquest">👑 CHIẾM</span>',
+  };
+  // Trong lúc xúc xắc còn lăn, vẫn hiện nhật ký cũ để không lộ kết quả
+  const logsToShow = performance.now() < logHoldUntil ? lastShownLogs : (lastShownLogs = gameState.logs.slice());
+  logsToShow.forEach((l) => {
+    const div = document.createElement('div');
+    div.className = `log-entry ${l.type}`;
+    div.innerHTML = `${TAG_MAP[l.type] || ''}${l.text}`;
+    logEl.appendChild(div);
+  });
+
+  renderOwnedIslandsAndLinks(currIdx, myTurn);
+
+  // Action bar
+  const instr = document.getElementById('action-instruction');
+  const reinforceCtrl = document.getElementById('reinforce-controls');
+  const attackCtrl = document.getElementById('attack-controls');
+  const fortifyCtrl = document.getElementById('fortify-controls');
+  const nextBtn = document.getElementById('btn-next-phase');
+
+  reinforceCtrl.classList.add('hidden');
+  attackCtrl.classList.add('hidden');
+  fortifyCtrl.classList.add('hidden');
+  nextBtn.disabled = !myTurn;
+
+  if (!myTurn) {
+    instr.textContent = `Đang trong lượt của ${currPlayer.name}...`;
+  } else if (gameState.phase === 'REINFORCE') {
+    reinforceCtrl.classList.remove('hidden');
+    document.getElementById('reinforce-left').textContent = gameState.reinforcementsLeft;
+    instr.textContent =
+      currPlayer.cards.length >= 5
+        ? 'Bạn có 5+ thẻ bài! Hãy bấm nút "Thẻ" ở trên để đổi quân trước.'
+        : 'Click vào các hòn đảo của bạn để đặt quân tăng viện.';
+    nextBtn.textContent = 'Sang Pha Tấn Công ➔';
+    nextBtn.disabled = gameState.reinforcementsLeft > 0;
+  } else if (gameState.phase === 'ATTACK') {
+    attackCtrl.classList.remove('hidden');
+    const diceSel = document.getElementById('dice-selector');
+    const atkInfo = document.getElementById('attack-selection-info');
+
+    if (!selectedTerritoryId) {
+      atkInfo.textContent = 'Chọn đảo của bạn (≥ 2 quân) để xuất quân.';
+      diceSel.classList.add('hidden');
+    } else if (!targetTerritoryId) {
+      atkInfo.textContent = `Từ ${getTerritoryMeta(selectedTerritoryId).name} ➔ Chọn đảo địch nối cầu!`;
+      diceSel.classList.add('hidden');
+    } else {
+      const fromTroops = gameState.territories[selectedTerritoryId].troops;
+      const maxDice = Math.min(3, fromTroops - 1);
+      selectedDiceCount = Math.min(selectedDiceCount, maxDice);
+      atkInfo.textContent = `${getTerritoryMeta(selectedTerritoryId).name} (${fromTroops}) ⚔️ ${getTerritoryMeta(targetTerritoryId).name} (${gameState.territories[targetTerritoryId].troops})`;
+      diceSel.classList.remove('hidden');
+      document.querySelectorAll('.dice-btn').forEach((b) => {
+        const d = parseInt(b.dataset.dice, 10);
+        b.disabled = d > maxDice;
+        b.classList.toggle('active', d === selectedDiceCount);
+      });
+    }
+    instr.textContent = 'Pha Tấn Công: Đổ xúc xắc đánh chiếm đảo liền kề hoặc chuyển sang Điều Quân.';
+    nextBtn.textContent = 'Sang Pha Điều Quân ➔';
+  } else if (gameState.phase === 'FORTIFY') {
+    fortifyCtrl.classList.remove('hidden');
+    const sliderWrap = document.getElementById('fortify-slider-wrap');
+    const fortInfo = document.getElementById('fortify-selection-info');
+
+    if (!selectedTerritoryId) {
+      fortInfo.textContent = 'Chọn đảo nguồn (≥ 2 quân) hoặc kết thúc lượt.';
+      sliderWrap.classList.add('hidden');
+    } else if (!targetTerritoryId) {
+      fortInfo.textContent = `Từ ${getTerritoryMeta(selectedTerritoryId).name} ➔ Chọn đảo đích liên thông.`;
+      sliderWrap.classList.add('hidden');
+    } else {
+      const maxMove = gameState.territories[selectedTerritoryId].troops - 1;
+      const range = document.getElementById('fortify-range');
+      range.min = 1;
+      range.max = maxMove;
+      range.value = Math.min(parseInt(range.value, 10) || 1, maxMove);
+      document.getElementById('fortify-amount-val').textContent = range.value;
+      fortInfo.textContent = `${getTerritoryMeta(selectedTerritoryId).name} ➔ ${getTerritoryMeta(targetTerritoryId).name}:`;
+      sliderWrap.classList.remove('hidden');
+    }
+    instr.textContent = 'Pha Điều Quân: Di chuyển quân qua các đảo liên thông (1 lần mỗi lượt).';
+    nextBtn.textContent = 'Kết Thúc Lượt ✔';
+  }
+
+  // Game Over check
+  if (gameState.phase === 'GAME_OVER') {
+    soundFX.playVictory();
+    const winner = gameState.players[gameState.winnerIndex];
+    document.getElementById('winner-title').textContent = `${winner.name} CHIẾN THẮNG!`;
+    document.getElementById('winner-subtitle').textContent = `Đã chinh phục toàn bộ 5 châu lục (30 vùng đất) sau ${gameState.turn} lượt.`;
+    document.getElementById('gameover-modal').classList.remove('hidden');
+  }
+}
+
+// ================== ACTION BUTTONS ==================
+document.querySelectorAll('.dice-btn').forEach((btn) => {
+  btn.addEventListener('click', () => {
+    selectedDiceCount = parseInt(btn.dataset.dice, 10);
+    refreshUI();
+  });
+});
+
+document.getElementById('btn-execute-attack').addEventListener('click', () => {
+  if (!selectedTerritoryId || !targetTerritoryId) return;
+  dispatchAction({
+    type: 'ATTACK',
+    fromId: selectedTerritoryId,
+    toId: targetTerritoryId,
+    diceCount: selectedDiceCount,
+  });
+});
+
+document.getElementById('fortify-range').addEventListener('input', (e) => {
+  document.getElementById('fortify-amount-val').textContent = e.target.value;
+});
+
+document.getElementById('btn-execute-fortify').addEventListener('click', () => {
+  if (!selectedTerritoryId || !targetTerritoryId) return;
+  const amount = parseInt(document.getElementById('fortify-range').value, 10);
+  dispatchAction({
+    type: 'FORTIFY',
+    fromId: selectedTerritoryId,
+    toId: targetTerritoryId,
+    amount,
+  });
+});
+
+document.getElementById('btn-next-phase').addEventListener('click', () => {
+  soundFX.playClick();
+  selectedTerritoryId = null;
+  targetTerritoryId = null;
+  dispatchAction({ type: 'END_PHASE' });
+});
+
+// ================== MODALS ==================
+function showDiceModal(ev) {
+  const modal = document.getElementById('dice-modal');
+  document.getElementById('atk-name').textContent = ev.atkName;
+  document.getElementById('def-name').textContent = ev.defName;
+
+  const atkRow = document.getElementById('atk-dice-row');
+  const defRow = document.getElementById('def-dice-row');
+  atkRow.innerHTML = ev.atkRolls.map((r) => `<div class="die-face atk">${r}</div>`).join('');
+  defRow.innerHTML = ev.defRolls.map((r) => `<div class="die-face def">${r}</div>`).join('');
+
+  document.getElementById('dice-outcome-text').textContent = ev.conquered
+    ? `Chiếm đảo thành công! (Công -${ev.atkLosses}, Thủ -${ev.defLosses})`
+    : `Kết quả: Bên công mất ${ev.atkLosses} quân, bên thủ mất ${ev.defLosses} quân.`;
+
+  const conquestBox = document.getElementById('conquest-move-box');
+  const closeBtn = document.getElementById('btn-close-dice');
+
+  if (gameState.pendingConquest && isMyTurn()) {
+    conquestBox.classList.remove('hidden');
+    closeBtn.classList.add('hidden');
+    const range = document.getElementById('conquest-range');
+    range.min = gameState.pendingConquest.minTroops;
+    range.max = gameState.pendingConquest.maxTroops;
+    range.value = gameState.pendingConquest.maxTroops;
+    document.getElementById('conquest-amount-val').textContent = range.value;
+  } else {
+    conquestBox.classList.add('hidden');
+    closeBtn.classList.remove('hidden');
+  }
+
+  modal.classList.remove('hidden');
+}
+
+document.getElementById('conquest-range').addEventListener('input', (e) => {
+  document.getElementById('conquest-amount-val').textContent = e.target.value;
+});
+
+document.getElementById('btn-confirm-conquest').addEventListener('click', () => {
+  const amount = parseInt(document.getElementById('conquest-range').value, 10);
+  document.getElementById('dice-modal').classList.add('hidden');
+  dispatchAction({ type: 'CONFIRM_CONQUEST', amount });
+});
+
+document.getElementById('btn-close-dice').addEventListener('click', () => {
+  document.getElementById('dice-modal').classList.add('hidden');
+});
+
+// Thẻ bài Risk
+const CARD_INFO = {
+  INFANTRY: { icon: '🪖', label: 'Bộ Binh' },
+  CAVALRY: { icon: '🐎', label: 'Kỵ Binh' },
+  ARTILLERY: { icon: '💣', label: 'Pháo Binh' },
+  WILD: { icon: '⭐', label: 'Thẻ Vạn Năng' },
+};
+
+document.getElementById('btn-cards').addEventListener('click', () => {
+  if (!gameState) return;
+  selectedCardIndices.clear();
+  renderCardsModal();
+  document.getElementById('cards-modal').classList.remove('hidden');
+});
+
+function renderCardsModal() {
+  const currPlayer = gameState.players[gameState.currentPlayerIndex];
+  const bonus = getTradeBonus(gameState.tradeCount);
+  document.getElementById('next-trade-bonus').textContent = `+${bonus}`;
+
+  const grid = document.getElementById('cards-grid');
+  grid.innerHTML = '';
+
+  if (currPlayer.cards.length === 0) {
+    grid.innerHTML = '<p class="hint-text" style="grid-column:1/-1;text-align:center;">Chưa có thẻ bài nào. Chiếm ít nhất 1 đảo mỗi lượt để nhận thẻ!</p>';
+  } else {
+    currPlayer.cards.forEach((c, idx) => {
+      const info = CARD_INFO[c] || CARD_INFO.INFANTRY;
+      const div = document.createElement('div');
+      div.className = `risk-card ${selectedCardIndices.has(idx) ? 'selected' : ''}`;
+      div.innerHTML = `<span class="card-icon">${info.icon}</span><strong>${info.label}</strong>`;
+      div.addEventListener('click', () => {
+        if (selectedCardIndices.has(idx)) selectedCardIndices.delete(idx);
+        else if (selectedCardIndices.size < 3) selectedCardIndices.add(idx);
+        renderCardsModal();
+      });
+      grid.appendChild(div);
+    });
+  }
+
+  const tradeBtn = document.getElementById('btn-trade-cards');
+  const chosen = Array.from(selectedCardIndices).map((i) => currPlayer.cards[i]);
+  const valid =
+    isMyTurn() &&
+    gameState.phase === 'REINFORCE' &&
+    selectedCardIndices.size === 3 &&
+    isValidCardSet(chosen);
+  tradeBtn.disabled = !valid;
+  tradeBtn.textContent = `Đổi Bộ Thẻ (+${bonus} Quân)`;
+}
+
+document.getElementById('btn-trade-cards').addEventListener('click', () => {
+  const indices = Array.from(selectedCardIndices);
+  document.getElementById('cards-modal').classList.add('hidden');
+  dispatchAction({ type: 'TRADE_CARDS', cardIndices: indices });
+});
+
+document.getElementById('btn-close-cards').addEventListener('click', () => {
+  document.getElementById('cards-modal').classList.add('hidden');
+});
+
+// Cụm đảo
+document.getElementById('btn-continents').addEventListener('click', () => {
+  const list = document.getElementById('continents-list');
+  list.innerHTML = '';
+  CONTINENTS.forEach((c) => {
+    const count = TERRITORIES.filter((t) => t.continent === c.id).length;
+    const div = document.createElement('div');
+    div.className = 'continent-item';
+    div.innerHTML = `
+      <div>
+        <span class="color-dot" style="background:${c.color};margin-right:6px;"></span>
+        <strong>${c.name}</strong> <span style="color:#94a3b8;font-size:11.5px;">(${count} đảo)</span>
+      </div>
+      <strong style="color:#fbbf24">+${c.bonus} quân/lượt</strong>
+    `;
+    list.appendChild(div);
+  });
+  document.getElementById('continents-modal').classList.remove('hidden');
+});
+
+document.getElementById('btn-close-continents').addEventListener('click', () => {
+  document.getElementById('continents-modal').classList.add('hidden');
+});
+
+// ================== DANH SÁCH ĐẢO & LIÊN KẾT ==================
+function renderOwnedIslandsAndLinks(currIdx, myTurn) {
+  const myOwned = TERRITORIES.filter((t) => gameState.territories[t.id].owner === currIdx);
+  document.getElementById('owned-count').textContent = myOwned.length;
+
+  const listEl = document.getElementById('owned-islands-list');
+  listEl.innerHTML = '';
+
+  myOwned.forEach((t) => {
+    const tState = gameState.territories[t.id];
+    const btn = document.createElement('button');
+    btn.className = `owned-island-btn ${selectedTerritoryId === t.id ? 'selected' : ''}`;
+    btn.innerHTML = `
+      <span>${t.isGate ? '⛩️ ' : ''}${t.name}</span>
+      <strong>⚔️${tState.troops}</strong>
+    `;
+    btn.addEventListener('click', () => {
+      soundFX.playClick();
+      scene3d.focusOnTerritory(t.id);
+      if (myTurn && gameState.phase === 'REINFORCE') {
+        const quick5 = document.getElementById('chk-place-5').checked;
+        const amount = quick5 ? Math.min(5, gameState.reinforcementsLeft) : 1;
+        selectedTerritoryId = t.id;
+        dispatchAction({ type: 'PLACE_TROOPS', territoryId: t.id, amount });
+      } else {
+        selectedTerritoryId = selectedTerritoryId === t.id ? null : t.id;
+        targetTerritoryId = null;
+        refreshUI();
+      }
+    });
+    listEl.appendChild(btn);
+  });
+
+  // Panel liên kết đảo đang chọn
+  const inspector = document.getElementById('links-inspector');
+  const linksEl = document.getElementById('inspector-links');
+  if (!selectedTerritoryId) {
+    inspector.classList.add('hidden');
+    return;
+  }
+
+  const selMeta = getTerritoryMeta(selectedTerritoryId);
+  const selState = gameState.territories[selectedTerritoryId];
+  inspector.classList.remove('hidden');
+  document.getElementById('inspector-title').textContent = `Liên kết: ${selMeta.name}`;
+  linksEl.innerHTML = '';
+
+  selMeta.neighbors.forEach((nId) => {
+    const nMeta = getTerritoryMeta(nId);
+    const nState = gameState.territories[nId];
+    const isEnemy = nState.owner !== currIdx;
+    const nColor = PLAYER_COLORS[gameState.players[nState.owner].colorIndex].hex;
+
+    const row = document.createElement('div');
+    row.className = `link-row ${isEnemy ? 'enemy' : 'ally'}`;
+
+    let actionHtml = '';
+    if (myTurn && gameState.phase === 'ATTACK' && isEnemy && selState.troops >= 2) {
+      const isTarget = targetTerritoryId === nId;
+      actionHtml = `<button class="btn-danger btn-sm" data-atk="${nId}">${isTarget ? '✓ Đã chọn' : '⚔️ Công'}</button>`;
+    } else if (myTurn && gameState.phase === 'FORTIFY' && !isEnemy && selState.troops >= 2) {
+      actionHtml = `<button class="btn-secondary btn-sm" data-fort="${nId}">🚚 Điều</button>`;
+    }
+
+    row.innerHTML = `
+      <div style="display:flex;align-items:center;gap:6px;overflow:hidden;">
+        <span class="color-dot" style="background:${nColor}"></span>
+        <span style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${nMeta.isGate ? '⛩️ ' : ''}${nMeta.name} (${nState.troops})</span>
+      </div>
+      ${actionHtml}
+    `;
+    linksEl.appendChild(row);
+  });
+
+  linksEl.querySelectorAll('[data-atk]').forEach((b) => {
+    b.addEventListener('click', () => {
+      soundFX.playClick();
+      targetTerritoryId = b.dataset.atk;
+      refreshUI();
+    });
+  });
+
+  linksEl.querySelectorAll('[data-fort]').forEach((b) => {
+    b.addEventListener('click', () => {
+      soundFX.playClick();
+      targetTerritoryId = b.dataset.fort;
+      refreshUI();
+    });
+  });
+}
+
+// ================== XEM MODEL 3D QUÂN CHỦNG ==================
+const UNIT_DESCS = {
+  hd2d_infantry: 'Bộ Binh — Hiệp sĩ kiếm khiên, đồn trú ở mọi vùng đất (1–3 quân).',
+  hd2d_cavalry: 'Kỵ Binh — Hiệp sĩ cưỡi chiến mã, phi nước đại và đá hậu, xuất hiện từ 4 quân.',
+  hd2d_artillery: 'Pháo Binh — Máy bắn đá cùng lính nạp đạn, ném đá vòng cung, xuất hiện từ 7 quân.',
+  stack_barracks: 'Doanh Trại (Voxel Sprite-Stack 32 lớp) — Công trình đặt trên mỗi vùng đất.',
+};
+
+let unitShowcase = null;
+document.getElementById('btn-units').addEventListener('click', () => {
+  document.getElementById('units-modal').classList.remove('hidden');
+  if (!unitShowcase) {
+    unitShowcase = new UnitShowcase3D(document.getElementById('unit-preview-canvas'));
+  }
+  unitShowcase.resize();
+  unitShowcase.showModel('hd2d_infantry');
+});
+
+document.querySelectorAll('.unit-tab-btn').forEach((btn) => {
+  btn.addEventListener('click', () => {
+    document.querySelectorAll('.unit-tab-btn').forEach((b) => b.classList.remove('active'));
+    btn.classList.add('active');
+    const key = btn.dataset.unit;
+    document.getElementById('unit-preview-desc').textContent = UNIT_DESCS[key] || '';
+    if (unitShowcase) unitShowcase.showModel(key);
+  });
+});
+
+document.getElementById('btn-close-units').addEventListener('click', () => {
+  if (unitShowcase) unitShowcase.active = false;
+  document.getElementById('units-modal').classList.add('hidden');
+});
+
+// Help, Sound, Leave
+document.getElementById('btn-help').addEventListener('click', () => {
+  document.getElementById('help-modal').classList.remove('hidden');
+});
+document.getElementById('btn-close-help').addEventListener('click', () => {
+  document.getElementById('help-modal').classList.add('hidden');
+});
+
+document.getElementById('btn-sound').addEventListener('click', (e) => {
+  const muted = soundFX.toggleMute();
+  e.target.textContent = muted ? '🔇' : '🔊';
+});
+
+function returnToLobby() {
+  clearTimeout(botTimer);
+  clearInterval(turnTimerInterval);
+  net.disconnect();
+  gameState = null;
+  document.getElementById('gameover-modal').classList.add('hidden');
+  gameHud.classList.add('hidden');
+  lobbyOverlay.classList.add('active');
+}
+
+document.getElementById('btn-leave-game').addEventListener('click', () => {
+  if (confirm('Bạn muốn thoát trận và quay lại sảnh chính?')) {
+    returnToLobby();
+  }
+});
+document.getElementById('btn-play-again').addEventListener('click', returnToLobby);
+
+// ================== BẢN ĐỒ PHẲNG 2D & NÚT ĐIỀU KHIỂN ==================
+let showAllNames = false;
+let sidePanelsHidden = false;
+let battleFollowMode = true;
+document.getElementById('btn-reset-cam').addEventListener('click', () => {
+  soundFX.playClick();
+  scene3d.resetCameraOverview();
+});
+
+document.getElementById('btn-cam-follow').addEventListener('click', (e) => {
+  soundFX.playClick();
+  battleFollowMode = !battleFollowMode;
+  scene3d.setBattleFollowMode(battleFollowMode);
+  e.target.textContent = battleFollowMode ? '🎥 Theo Dõi' : '🧭 Tự Do';
+  e.target.style.borderColor = battleFollowMode ? '#fbbf24' : '';
+});
+
+document.getElementById('btn-toggle-hud').addEventListener('click', (e) => {
+  soundFX.playClick();
+  sidePanelsHidden = !sidePanelsHidden;
+  document.querySelector('.players-panel').classList.toggle('hidden', sidePanelsHidden);
+  document.querySelector('.log-panel').classList.toggle('hidden', sidePanelsHidden);
+  document.getElementById('minimap-panel').classList.toggle('hidden', sidePanelsHidden);
+  e.target.style.borderColor = sidePanelsHidden ? '#fbbf24' : '';
+});
+
+document.getElementById('btn-toggle-names').addEventListener('click', (e) => {
+  soundFX.playClick();
+  showAllNames = !showAllNames;
+  scene3d.setShowAllNames(showAllNames);
+  e.target.style.borderColor = showAllNames ? '#fbbf24' : '';
+});
+
+document.getElementById('btn-toggle-minimap').addEventListener('click', () => {
+  document.getElementById('minimap-panel').classList.toggle('hidden');
+});
+document.getElementById('btn-close-minimap').addEventListener('click', () => {
+  document.getElementById('minimap-panel').classList.add('hidden');
+});
+
+document.getElementById('btn-bot-speed').addEventListener('click', (e) => {
+  soundFX.playClick();
+  if (botSpeedMode === '1x') {
+    botSpeedMode = '2x';
+    e.target.textContent = '🤖 2x';
+  } else if (botSpeedMode === '2x') {
+    botSpeedMode = 'pause';
+    e.target.textContent = '⏸️ Dừng';
+  } else {
+    botSpeedMode = '1x';
+    e.target.textContent = '🤖 1x';
+    scheduleBotIfNeeded();
+  }
+});
+
+function renderFlatMinimap(currIdx) {
+  const svg = document.getElementById('flat-map-svg');
+  if (!svg || !gameState) return;
+  const titleEl = document.getElementById('minimap-title');
+  if (titleEl) titleEl.textContent = `🗺️ ${MAPS[ACTIVE_MAP_ID]?.name || 'Bản Đồ Phẳng'}`;
+  const ns = 'http://www.w3.org/2000/svg';
+  svg.innerHTML = '';
+
+  const byId = new Map(TERRITORIES.map((t) => [t.id, t]));
+
+  // 1. Vẽ nền 5 đại lục tự nhiên bất đối xứng (polygon + sông) trên bản đồ phẳng 2D
+  for (const cont of CONTINENTS) {
+    const poly = document.createElementNS(ns, 'polygon');
+    poly.setAttribute('points', cont.hull.map(([x, z]) => `${x},${z}`).join(' '));
+    poly.setAttribute('fill', cont.color);
+    poly.setAttribute('fill-opacity', '0.2');
+    poly.setAttribute('stroke', cont.color);
+    poly.setAttribute('stroke-opacity', '0.55');
+    poly.setAttribute('stroke-width', '0.7');
+    svg.appendChild(poly);
+
+    if (cont.river && cont.river.length >= 2) {
+      const rLine = document.createElementNS(ns, 'polyline');
+      rLine.setAttribute('points', cont.river.map(([x, z]) => `${x},${z}`).join(' '));
+      rLine.setAttribute('fill', 'none');
+      rLine.setAttribute('stroke', '#38bdf8');
+      rLine.setAttribute('stroke-opacity', '0.7');
+      rLine.setAttribute('stroke-width', '0.9');
+      svg.appendChild(rLine);
+    }
+  }
+
+  // 2. Vẽ 7 cầu Cửa Ngõ màu vàng nối giữa 5 đại lục
+  for (const [aId, bId] of GATE_BRIDGES) {
+    const a = byId.get(aId);
+    const b = byId.get(bId);
+    if (!a || !b) continue;
+    const line = document.createElementNS(ns, 'line');
+    line.setAttribute('x1', a.pos[0]);
+    line.setAttribute('y1', a.pos[2]);
+    line.setAttribute('x2', b.pos[0]);
+    line.setAttribute('y2', b.pos[2]);
+    line.setAttribute('stroke', '#fbbf24');
+    line.setAttribute('stroke-width', '1.4');
+    line.setAttribute('stroke-dasharray', '2 1.2');
+    svg.appendChild(line);
+  }
+
+  // 3. Vẽ mũi tên Tấn công (đỏ) hoặc Điều quân (xanh) trên bản đồ phẳng
+  const arrowPair =
+    selectedTerritoryId && targetTerritoryId
+      ? { fromId: selectedTerritoryId, toId: targetTerritoryId, kind: gameState.phase === 'FORTIFY' ? 'fortify' : 'attack' }
+      : activeBotActionArrow;
+
+  if (arrowPair) {
+    const a = byId.get(arrowPair.fromId);
+    const b = byId.get(arrowPair.toId);
+    if (a && b) {
+      const line = document.createElementNS(ns, 'line');
+      line.setAttribute('x1', a.pos[0]);
+      line.setAttribute('y1', a.pos[2]);
+      line.setAttribute('x2', b.pos[0]);
+      line.setAttribute('y2', b.pos[2]);
+      line.setAttribute('stroke', arrowPair.kind === 'attack' ? '#ef4444' : '#38bdf8');
+      line.setAttribute('stroke-width', '2.2');
+      svg.appendChild(line);
+    }
+  }
+
+  // 4. Vẽ 30 điểm vùng đất (click được trực tiếp trên bản đồ 2D!)
+  for (const t of TERRITORIES) {
+    const tState = gameState.territories[t.id];
+    const ownerColor = PLAYER_COLORS[gameState.players[tState.owner].colorIndex].hex;
+    const isSelected = t.id === selectedTerritoryId;
+
+    const g = document.createElementNS(ns, 'g');
+    g.setAttribute('class', 'minimap-node');
+    g.addEventListener('click', () => {
+      scene3d.focusOnTerritory(t.id);
+      onTerritoryClicked(t.id);
+    });
+
+    const circle = document.createElementNS(ns, 'circle');
+    circle.setAttribute('cx', t.pos[0]);
+    circle.setAttribute('cy', t.pos[2]);
+    circle.setAttribute('r', isSelected ? '3.4' : '2.7');
+    circle.setAttribute('fill', ownerColor);
+    circle.setAttribute('stroke', isSelected ? '#fde047' : '#ffffff');
+    circle.setAttribute('stroke-width', isSelected ? '1.1' : '0.5');
+    g.appendChild(circle);
+
+    const txt = document.createElementNS(ns, 'text');
+    txt.setAttribute('x', t.pos[0]);
+    txt.setAttribute('y', t.pos[2] + 1.0);
+    txt.setAttribute('text-anchor', 'middle');
+    txt.setAttribute('fill', '#ffffff');
+    txt.setAttribute('font-size', '2.8');
+    txt.setAttribute('font-weight', '800');
+    txt.textContent = String(tState.troops);
+    g.appendChild(txt);
+
+    svg.appendChild(g);
+  }
+}
+
+function showToast(msg) {
+  const el = document.getElementById('action-instruction');
+  el.textContent = `⚠️ ${msg}`;
+}

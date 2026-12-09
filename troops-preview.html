@@ -1,0 +1,234 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Xem Trước Quân Chủng Có Hoạt Ảnh — SkyRisk 3D</title>
+  <script type="importmap">
+    {
+      "imports": {
+        "three": "https://unpkg.com/three@0.170.0/build/three.module.js",
+        "three/addons/": "https://unpkg.com/three@0.170.0/examples/jsm/"
+      }
+    }
+  </script>
+  <style>
+    :root { --bg: #0b1120; --panel: #111a2e; --line: #23304a; --text: #e2e8f0; --muted: #8b9bb4; --accent: #f59e0b; }
+    * { box-sizing: border-box; }
+    body { margin: 0; font-family: system-ui, 'Segoe UI', sans-serif; background: var(--bg); color: var(--text); height: 100vh; display: grid; grid-template-columns: 300px 1fr; }
+    aside { background: var(--panel); border-right: 1px solid var(--line); padding: 18px 16px; overflow-y: auto; }
+    h1 { font-size: 17px; margin: 0 0 4px; }
+    .sub { color: var(--muted); font-size: 12.5px; margin: 0 0 18px; line-height: 1.45; }
+    h2 { font-size: 11.5px; letter-spacing: .08em; text-transform: uppercase; color: var(--muted); margin: 18px 0 8px; }
+    .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+    button { font: inherit; font-size: 13px; color: var(--text); background: #18233b; border: 1px solid var(--line); border-radius: 8px; padding: 8px 6px; cursor: pointer; transition: background .15s, border-color .15s; }
+    button:hover { background: #1f2d4a; }
+    button.on { border-color: var(--accent); background: #2a2413; color: #fde68a; }
+    .unit-btn { text-align: left; padding: 9px 10px; }
+    .unit-btn b { display: block; font-size: 13.5px; }
+    .unit-btn span { color: var(--muted); font-size: 11.5px; }
+    .swatches { display: flex; gap: 8px; }
+    .sw { width: 28px; height: 28px; border-radius: 50%; padding: 0; border: 2px solid transparent; }
+    .sw.on { border-color: #fff; }
+    #info { margin-top: 18px; font-size: 12.5px; color: var(--muted); line-height: 1.5; border-top: 1px solid var(--line); padding-top: 12px; }
+    #view { position: relative; }
+    #status { position: absolute; left: 16px; top: 14px; font-size: 13px; color: var(--muted); }
+    .credit { font-size: 11px; color: #64748b; margin-top: 14px; line-height: 1.45; }
+  </style>
+</head>
+<body>
+  <aside>
+    <h1>🛡️ Quân Chủng Có Hoạt Ảnh</h1>
+    <p class="sub">Model 3D game dùng khi lính xông trận và hành quân (lính đồn trú trên bản đồ dùng bản pixel 2.5D). Kéo chuột để xoay, cuộn để phóng to.</p>
+
+    <h2>Quân chủng</h2>
+    <div id="units" style="display:grid;gap:6px"></div>
+
+    <h2>Hành động</h2>
+    <div class="grid" id="actions"></div>
+
+    <h2>Màu phe</h2>
+    <div class="swatches" id="colors"></div>
+
+    <h2>Trình diễn</h2>
+    <div class="grid">
+      <button id="btn-lineup">Cả đội hình</button>
+      <button id="btn-duel">Đấu tay đôi</button>
+    </div>
+
+    <div id="info"></div>
+    <p class="credit">Lính: KayKit Adventurers (CC0, Kay Lousberg). Ngựa &amp; máy bắn đá: model có sẵn trong dự án.</p>
+  </aside>
+  <div id="view"><div id="status">Đang tải model…</div></div>
+  <script>
+    // Mở bằng cách bấm đúp (file://) thì Chrome chặn nạp module JS và model .glb → báo cách chạy đúng
+    if (location.protocol === 'file:') {
+      document.getElementById('status').innerHTML =
+        '<div style="max-width:520px;color:#fde68a;line-height:1.6">' +
+        '<b style="font-size:15px">⚠️ Trang đang mở trực tiếp từ ổ đĩa (file://)</b><br>' +
+        'Trình duyệt chặn tải model 3D khi mở kiểu này. Cách chạy đúng:<br>' +
+        '1. Đóng tab này.<br>' +
+        '2. Bấm đúp file <b>chay-game.bat</b> trong thư mục <b>risk-3d-game</b>.<br>' +
+        '3. Trình duyệt tự mở <b>http://localhost:8765/troops-preview.html</b>.<br>' +
+        '<span style="color:#94a3b8">Hoặc trong VS Code / Antigravity: chuột phải file HTML → “Open with Live Server”.</span></div>';
+    }
+  </script>
+
+  <script type="module">
+    import * as THREE from 'three';
+    import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+    import { AnimatedUnitManager, UNIT_TYPES } from './js/animatedUnits.js';
+
+    const UNITS = {
+      infantry: { name: '⚔️ Bộ Binh', note: '1–3 quân', desc: 'Hiệp sĩ cầm kiếm và khiên tròn. Là quân chủng đông nhất, đồn trú ở mọi vùng đất.' },
+      cavalry: { name: '🐎 Kỵ Binh', note: '4+ quân', desc: 'Hiệp sĩ cưỡi chiến mã: ngựa phi nước đại, đá hậu; người cưỡi vẫn ngồi yên trên lưng khi vung kiếm.' },
+      artillery: { name: '🪨 Pháo Binh', note: '7+ quân', desc: 'Máy bắn đá cùng lính nạp đạn. Khi tấn công, máy giật lên và ném đá bay vòng cung vào đất địch.' },
+    };
+    const ACTIONS = [
+      ['idle', 'Đứng yên'], ['walk', 'Đi bộ'], ['run', 'Chạy'], ['attack', 'Tấn công'],
+      ['guard', 'Phòng thủ'], ['hit', 'Trúng đòn'], ['die', 'Ngã xuống'], ['cheer', 'Ăn mừng'],
+    ];
+    const COLORS = [0xef4444, 0x3b82f6, 0x22c55e, 0xeab308, 0xa855f7];
+
+    const view = document.getElementById('view');
+    const renderer = new THREE.WebGLRenderer({ antialias: true });
+    renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+    renderer.shadowMap.enabled = true;
+    view.appendChild(renderer.domElement);
+    const scene = new THREE.Scene();
+    scene.background = new THREE.Color(0x0b1120);
+    scene.fog = new THREE.Fog(0x0b1120, 14, 30);
+    const camera = new THREE.PerspectiveCamera(40, 1, 0.1, 100);
+    camera.position.set(2.6, 2.1, 4.2);
+    const controls = new OrbitControls(camera, renderer.domElement);
+    controls.target.set(0, 0.6, 0);
+    controls.enableDamping = true;
+
+    scene.add(new THREE.HemisphereLight(0xe0f2fe, 0x1e293b, 1.2));
+    const sun = new THREE.DirectionalLight(0xfff7e6, 2.2);
+    sun.position.set(4, 7, 5);
+    sun.castShadow = true;
+    sun.shadow.mapSize.set(2048, 2048);
+    Object.assign(sun.shadow.camera, { left: -8, right: 8, top: 8, bottom: -8 });
+    scene.add(sun);
+    const ground = new THREE.Mesh(new THREE.CylinderGeometry(7, 7.3, 0.3, 48), new THREE.MeshStandardMaterial({ color: 0x3f6b3a, roughness: 0.95 }));
+    ground.position.y = -0.15;
+    ground.receiveShadow = true;
+    scene.add(ground);
+
+    const au = new AnimatedUnitManager(scene);
+    window.__au = au;
+    window.__cam = { camera, controls };
+    let current = 'infantry', color = COLORS[0], action = 'idle', mode = 'single';
+    let active = [];
+
+    function clearUnits() { active.forEach((u) => au.dispose(u)); active = []; }
+
+    function applyAction(u, a) {
+      if (a === 'walk' || a === 'run') {
+        // Đi/chạy vòng tròn để thấy chuyển động thật
+        u.loop = { r: 1.6, speed: a === 'run' ? 2.2 : 0.9, ang: 0 };
+        au.setState(u, a);
+      } else {
+        u.loop = null;
+        u.root.position.set(u.home.x, 0, u.home.z);
+        u.root.rotation.y = u.homeYaw;
+        if (a === 'attack') au.startAttack(u, u.foe || new THREE.Vector3(u.home.x, 0, u.home.z + 4));
+        else au.setState(u, a);
+      }
+    }
+
+    function build() {
+      clearUnits();
+      if (!au.isReady()) return;
+      if (mode === 'lineup') {
+        UNIT_TYPES.forEach((t, i) => {
+          const x = (i - 1) * 2.8;
+          const u = au.spawn(t, color, new THREE.Vector3(x, 0, 0), null);
+          u.home = new THREE.Vector3(x, 0, 0); u.homeYaw = 0;
+          active.push(u);
+        });
+        controls.target.set(0, 0.6, 0);
+        camera.position.set(0.8, 4.2, 9.5);
+      } else if (mode === 'duel') {
+        const a = au.spawn(current, color, new THREE.Vector3(-0.6, 0, 0), new THREE.Vector3(0.6, 0, 0));
+        const b = au.spawn(current === 'infantry' ? 'barbarian' : current, COLORS[1] === color ? COLORS[0] : COLORS[1], new THREE.Vector3(0.6, 0, 0), new THREE.Vector3(-0.6, 0, 0));
+        a.home = new THREE.Vector3(-0.6, 0, 0); a.homeYaw = a.root.rotation.y; a.foe = b.home = new THREE.Vector3(0.6, 0, 0);
+        b.homeYaw = b.root.rotation.y; b.foe = a.home;
+        active.push(a, b);
+        controls.target.set(0, 0.6, 0);
+      } else {
+        const u = au.spawn(current, color, new THREE.Vector3(0, 0, 0), null);
+        u.home = new THREE.Vector3(); u.homeYaw = 0;
+        active.push(u);
+      }
+      active.forEach((u) => applyAction(u, action));
+      document.getElementById('info').innerHTML = mode === 'single'
+        ? `<b style="color:#e2e8f0">${UNITS[current].name}</b> · xuất hiện khi vùng có ${UNITS[current].note}<br>${UNITS[current].desc}`
+        : mode === 'lineup' ? 'Bộ Binh · Kỵ Binh · Pháo Binh, từ trái sang phải.' : 'Hai phe cùng quân chủng đối đầu nhau.';
+      refreshButtons();
+    }
+
+    function refreshButtons() {
+      document.querySelectorAll('[data-unit]').forEach((b) => b.classList.toggle('on', mode === 'single' && b.dataset.unit === current));
+      document.querySelectorAll('[data-act]').forEach((b) => b.classList.toggle('on', b.dataset.act === action));
+      document.querySelectorAll('[data-color]').forEach((b) => b.classList.toggle('on', +b.dataset.color === color));
+      document.getElementById('btn-lineup').classList.toggle('on', mode === 'lineup');
+      document.getElementById('btn-duel').classList.toggle('on', mode === 'duel');
+    }
+
+    const unitsEl = document.getElementById('units');
+    for (const [k, v] of Object.entries(UNITS)) {
+      const b = document.createElement('button');
+      b.className = 'unit-btn'; b.dataset.unit = k;
+      b.innerHTML = `<b>${v.name}</b><span>Đồn trú khi vùng có ${v.note}</span>`;
+      b.onclick = () => { current = k; mode = 'single'; build(); };
+      unitsEl.appendChild(b);
+    }
+    const actEl = document.getElementById('actions');
+    for (const [k, label] of ACTIONS) {
+      const b = document.createElement('button');
+      b.dataset.act = k; b.textContent = label;
+      b.onclick = () => { action = k; active.forEach((u) => { u.dead = false; u.ring.visible = true; applyAction(u, k); }); refreshButtons(); };
+      actEl.appendChild(b);
+    }
+    const colEl = document.getElementById('colors');
+    for (const c of COLORS) {
+      const b = document.createElement('button');
+      b.className = 'sw'; b.dataset.color = c; b.style.background = '#' + c.toString(16).padStart(6, '0');
+      b.onclick = () => { color = c; build(); };
+      colEl.appendChild(b);
+    }
+    document.getElementById('btn-lineup').onclick = () => { mode = 'lineup'; build(); };
+    document.getElementById('btn-duel').onclick = () => { mode = 'duel'; action = 'attack'; build(); };
+
+    const statusEl = document.getElementById('status');
+    au.onProgress = (done, total) => { statusEl.textContent = `Đang tải model… ${done}/${total}`; };
+    au.onError = (key, url) => {
+      statusEl.innerHTML = `<b style="color:#f87171">Không tải được ${url}</b><br>Kiểm tra file còn trong thư mục dự án và mở trang qua máy chủ web (chay-game.bat).`;
+    };
+    au.onReady = () => { statusEl.textContent = ''; build(); };
+
+    function resize() {
+      const w = view.clientWidth, h = view.clientHeight;
+      renderer.setSize(w, h); camera.aspect = w / h; camera.updateProjectionMatrix();
+    }
+    addEventListener('resize', resize); resize();
+
+    const clock = new THREE.Clock();
+    renderer.setAnimationLoop(() => {
+      const dt = Math.min(clock.getDelta(), 0.05);
+      for (const u of active) {
+        if (!u.loop) continue;
+        u.loop.ang += (u.loop.speed / u.loop.r) * dt;
+        const a = u.loop.ang;
+        u.root.position.set(u.home.x + Math.sin(a) * u.loop.r, 0, u.home.z + Math.cos(a) * u.loop.r - (mode === 'single' ? 0 : 0));
+        u.root.rotation.y = a + Math.PI / 2;
+      }
+      au.update(dt);
+      controls.update();
+      renderer.render(scene, camera);
+    });
+  </script>
+</body>
+</html>
