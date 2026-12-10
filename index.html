@@ -197,13 +197,13 @@
         <span id="active-player-text">Đang tải...</span>
       </div>
       <div class="top-right">
-        <button id="btn-reset-cam" class="btn-secondary btn-sm" title="Đặt lại góc nhìn toàn cảnh (WASD/Mũi tên/Chuột phải để trượt map)">🌍 Toàn Cảnh</button>
-        <button id="btn-cam-follow" class="btn-secondary btn-sm" style="border-color:#fbbf24;" title="Bật/Tắt chế độ tự động theo dõi & Spotlight hành động">🎥 Theo Dõi</button>
-        <button id="btn-toggle-hud" class="btn-secondary btn-sm" title="Ẩn/Hiện các bảng 2 bên để xem rõ bản đồ">👁️ Bảng</button>
-        <button id="btn-toggle-names" class="btn-secondary btn-sm" title="Hiện/Ẩn tên tất cả vùng đất">🏷️ Tên</button>
-        <button id="btn-toggle-minimap" class="btn-secondary btn-sm" title="Mở/Đóng bản đồ phẳng 2D">🗺️ Bản Đồ 2D</button>
+        <button id="btn-reset-cam" class="btn-secondary btn-sm" title="Đặt lại góc nhìn toàn cảnh (WASD/Mũi tên/Chuột phải để trượt map)">🌍<span class="btn-label"> Toàn Cảnh</span></button>
+        <button id="btn-cam-follow" class="btn-secondary btn-sm" style="border-color:#fbbf24;" title="Bật/Tắt chế độ tự động theo dõi & Spotlight hành động">🎥<span class="btn-label"> Theo Dõi</span></button>
+        <button id="btn-toggle-hud" class="btn-secondary btn-sm" title="Ẩn/Hiện các bảng 2 bên để xem rõ bản đồ">👁️<span class="btn-label"> Bảng</span></button>
+        <button id="btn-toggle-names" class="btn-secondary btn-sm" title="Hiện/Ẩn tên tất cả vùng đất">🏷️<span class="btn-label"> Tên</span></button>
+        <button id="btn-toggle-minimap" class="btn-secondary btn-sm" title="Mở/Đóng bản đồ phẳng 2D">🗺️<span class="btn-label"> Bản Đồ 2D</span></button>
         <button id="btn-bot-speed" class="btn-secondary btn-sm" title="Tốc độ hành động của Bot">🤖 1x</button>
-        <button id="btn-units" class="btn-secondary btn-sm" title="Xem model quân 3D">🛡️ Quân</button>
+        <button id="btn-units" class="btn-secondary btn-sm" title="Xem model quân 3D">🛡️<span class="btn-label"> Quân</span></button>
         <button id="btn-cards" class="btn-secondary btn-sm" title="Thẻ bài Risk">🃏 (<span id="card-count">0</span>)</button>
         <button id="btn-continents" class="btn-ghost btn-sm" title="Xem thưởng châu lục">🏆</button>
         <button id="btn-sound" class="btn-ghost btn-sm" title="Bật/Tắt âm thanh">🔊</button>
@@ -244,7 +244,12 @@
     <div id="minimap-panel" class="minimap-panel glass-panel">
       <div class="minimap-header">
         <span id="minimap-title">🗺️ Bản Đồ Phẳng</span>
-        <button id="btn-close-minimap" class="btn-ghost btn-sm" style="padding:2px 6px;">✕</button>
+        <span class="minimap-tools">
+          <button id="btn-map-zoom-out" class="btn-ghost btn-sm map-tool" title="Thu nhỏ (lăn chuột)" aria-label="Thu nhỏ bản đồ 2D">−</button>
+          <button id="btn-map-zoom-in" class="btn-ghost btn-sm map-tool" title="Phóng to (lăn chuột), kéo để di chuyển" aria-label="Phóng to bản đồ 2D">+</button>
+          <button id="btn-map-expand" class="btn-ghost btn-sm map-tool" title="Mở bản đồ 2D cỡ lớn và chơi trên đó" aria-label="Mở rộng bản đồ 2D">⛶</button>
+          <button id="btn-close-minimap" class="btn-ghost btn-sm map-tool" title="Đóng bản đồ 2D" aria-label="Đóng bản đồ 2D">✕</button>
+        </span>
       </div>
       <svg id="flat-map-svg" viewBox="-50 -42 100 86"></svg>
       <div class="minimap-legend">
@@ -276,13 +281,20 @@
       <div class="action-controls">
         <div id="reinforce-controls" class="control-group hidden">
           <span>Quân còn lại: <strong id="reinforce-left">0</strong></span>
-          <label class="inline-toggle">
-            <input type="checkbox" id="chk-place-5" /> Đặt nhanh x5
-          </label>
+          <div id="place-wrap" class="place-wrap hidden">
+            <span id="place-target-name"></span>
+            <button type="button" class="btn-ghost btn-sm step-btn" id="btn-place-minus" aria-label="Bớt 1 quân">−</button>
+            <input type="range" id="place-range" min="1" max="1" value="1" aria-label="Số quân đặt" />
+            <button type="button" class="btn-ghost btn-sm step-btn" id="btn-place-plus" aria-label="Thêm 1 quân">+</button>
+            <strong id="place-amount-val">1</strong>
+            <button type="button" class="btn-ghost btn-sm" id="btn-place-all">Hết</button>
+            <button type="button" id="btn-execute-place" class="btn-primary btn-sm">➕ Đặt Quân</button>
+          </div>
         </div>
 
         <div id="attack-controls" class="control-group hidden">
           <span id="attack-selection-info">Chọn đảo của bạn để xuất quân</span>
+          <div id="attack-targets" class="target-chips hidden"></div>
           <div id="dice-selector" class="hidden">
             <span>Số xúc xắc:</span>
             <button class="dice-btn" data-dice="1">1</button>
@@ -295,6 +307,7 @@
 
         <div id="fortify-controls" class="control-group hidden">
           <span id="fortify-selection-info">Chọn đảo nguồn để điều quân</span>
+          <div id="fortify-targets" class="target-chips hidden"></div>
           <div id="fortify-slider-wrap" class="hidden">
             <input type="range" id="fortify-range" min="1" max="1" value="1" />
             <strong id="fortify-amount-val">1</strong>
@@ -368,7 +381,7 @@
         <p class="help-lead">Mục tiêu: chiếm toàn bộ bản đồ. Ai mất hết vùng đất thì bị loại.</p>
         <h4>Mỗi lượt gồm 3 pha</h4>
         <ol class="help-list">
-          <li><strong>Tăng viện.</strong> Nhận quân bằng số vùng đang giữ chia 2 (ít nhất 5), cộng thưởng nếu chiếm trọn một châu lục / đại vùng (xem nút 🏆). Bấm vào vùng của mình để đặt quân.</li>
+          <li><strong>Tăng viện.</strong> Nhận quân bằng số vùng đang giữ chia 2 (ít nhất 5), cộng thưởng nếu chiếm trọn một châu lục / đại vùng (xem nút 🏆). Bấm vào vùng của mình, chọn số quân ở thanh dưới rồi bấm <em>Đặt Quân</em>.</li>
           <li><strong>Tấn công.</strong> Chọn vùng của mình có từ 2 quân, rồi chọn vùng địch kề bên. Bên công đổ tối đa 3 xúc xắc (luôn phải để lại 1 quân), bên thủ tối đa 2. So từng cặp từ cao xuống thấp: số lớn hơn thắng, <em>hoà thì bên thủ thắng</em>. Mỗi cặp thua mất 1 quân. Hạ hết quân thủ thì chiếm vùng và chuyển quân sang. Đánh bao nhiêu lần tuỳ ý. Nút <em>⚡ Đánh tới cùng</em> tự đổ xúc xắc liên tục tới khi chiếm được hoặc chỉ còn 1 quân. Ô phần trăm cạnh mỗi vùng địch là tỉ lệ chiếm được nếu cứ đánh tới cùng (xanh: dễ, vàng: ngang, đỏ: khó).</li>
           <li><strong>Điều quân.</strong> Một lần mỗi lượt, chuyển quân giữa hai vùng của mình nếu có đường đi qua các vùng của mình.</li>
         </ol>
@@ -393,7 +406,9 @@
         <ul class="help-list">
           <li>Kéo chuột trái để xoay, cuộn để phóng to/thu nhỏ, chuột phải hoặc WASD/mũi tên để trượt bản đồ.</li>
           <li>🎥 Theo Dõi: camera tự lia tới trận đánh. 🌍 Toàn Cảnh: về góc nhìn cả bản đồ. Nút ‹ › trên hai bảng bên để thu gọn.</li>
-          <li>Mỗi lượt có 45 giây; hết giờ sẽ tự sang pha kế tiếp.</li>
+          <li>Khi có từ 2 người chơi thật trở lên, mỗi lượt có 45 giây, hết giờ sẽ tự sang pha kế tiếp. Chơi một mình với máy thì không tính giờ.</li>
+          <li>Pha tấn công: bấm thẳng vào vùng địch, game tự chọn vùng mạnh nhất của bạn giáp đó. Thanh dưới liệt kê mọi mục tiêu kèm tỉ lệ chiếm.</li>
+          <li>Bản đồ 2D: lăn chuột hoặc bấm +/− để phóng to, kéo để di chuyển, bấm ⛶ để mở cỡ lớn và chơi luôn trên đó (Esc để thu lại).</li>
         </ul>
       </div>
       <button id="btn-close-help" class="btn-primary full-width">Đã Hiểu</button>

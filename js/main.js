@@ -27,6 +27,8 @@ let gameState = null;
 let mode = 'solo'; // 'solo' | 'passplay' | 'online_host' | 'online_client'
 let myPeerId = null;
 let selectedTerritoryId = null;
+let placeAmount = 1; // troops queued for the selected territory in REINFORCE
+let lastHighlighted = new Set(); // valid targets, also drawn on the 2D map
 let targetTerritoryId = null;
 let selectedDiceCount = 3;
 let selectedCardIndices = new Set();
@@ -436,7 +438,7 @@ function resetTurnTimer() {
       clearInterval(turnTimerInterval);
       return;
     }
-    if (botSpeedMode === 'pause') return;
+    if (botSpeedMode === 'pause' || !timerActive()) return;
     turnTimeLeft = Math.max(0, turnTimeLeft - 1);
     updateTimerBadge();
 
@@ -455,9 +457,16 @@ function resetTurnTimer() {
   }, 1000);
 }
 
+// The turn clock only matters when humans wait on each other; vs bots it never runs
+function timerActive() {
+  return !!gameState && gameState.players.filter((p) => !p.isBot).length > 1;
+}
+
 function updateTimerBadge() {
   const el = document.getElementById('turn-timer-badge');
-  if (el) el.textContent = `⏱️ ${turnTimeLeft}s`;
+  if (!el) return;
+  el.classList.toggle('hidden', !timerActive());
+  el.textContent = `⏱️ ${turnTimeLeft}s`;
 }
 
 function isMyTurn() {
@@ -699,13 +708,29 @@ function onTerritoryClicked(territoryId) {
       showToast('Hãy chọn hòn đảo thuộc quyền kiểm soát của bạn.');
       return;
     }
-    const quick5 = document.getElementById('chk-place-5').checked;
-    const amount = quick5 ? Math.min(5, gameState.reinforcementsLeft) : 1;
-    dispatchAction({ type: 'PLACE_TROOPS', territoryId, amount });
+    soundFX.playClick();
+    selectedTerritoryId = selectedTerritoryId === territoryId ? null : territoryId;
+    placeAmount = gameState.reinforcementsLeft;
+    refreshUI();
     return;
   }
 
   if (gameState.phase === 'ATTACK') {
+    const fromIdOk = selectedTerritoryId && getTerritoryMeta(selectedTerritoryId).neighbors.includes(territoryId);
+    if (tState.owner !== currIdx && !fromIdOk) {
+      const src = getTerritoryMeta(territoryId)
+        .neighbors.filter((n) => gameState.territories[n].owner === currIdx && gameState.territories[n].troops >= 2)
+        .sort((a, b) => gameState.territories[b].troops - gameState.territories[a].troops)[0];
+      if (!src) {
+        showToast('Không có đảo nào của bạn (≥ 2 quân) giáp vùng này.');
+        return;
+      }
+      soundFX.playClick();
+      selectedTerritoryId = src;
+      targetTerritoryId = territoryId;
+      refreshUI();
+      return;
+    }
     if (!selectedTerritoryId) {
       if (tState.owner === currIdx && tState.troops >= 2) {
         soundFX.playClick();
@@ -792,6 +817,7 @@ function refreshUI() {
       conn.forEach((id) => highlighted.add(id));
     }
   }
+  lastHighlighted = highlighted;
   scene3d.syncState(gameState, selectedTerritoryId, highlighted, targetTerritoryId);
   if (!myTurn && activeBotActionArrow) {
     scene3d.addTacticalArrow(
@@ -881,11 +907,28 @@ function refreshUI() {
     instr.textContent = `Đang trong lượt của ${currPlayer.name}...`;
   } else if (gameState.phase === 'REINFORCE') {
     reinforceCtrl.classList.remove('hidden');
-    document.getElementById('reinforce-left').textContent = gameState.reinforcementsLeft;
+    const left = gameState.reinforcementsLeft;
+    document.getElementById('reinforce-left').textContent = left;
+    const placeWrap = document.getElementById('place-wrap');
+    const canPlace = left > 0 && selectedTerritoryId && gameState.territories[selectedTerritoryId]?.owner === currIdx;
+    placeWrap.classList.toggle('hidden', !canPlace);
+    if (canPlace) {
+      placeAmount = Math.max(1, Math.min(placeAmount, left));
+      const range = document.getElementById('place-range');
+      range.max = left;
+      range.value = placeAmount;
+      document.getElementById('place-amount-val').textContent = placeAmount;
+      const tS = gameState.territories[selectedTerritoryId];
+      document.getElementById('place-target-name').textContent = `➕ ${getTerritoryMeta(selectedTerritoryId).name} (${tS.troops} → ${tS.troops + placeAmount})`;
+    }
     instr.textContent =
       currPlayer.cards.length >= 5
         ? 'Bạn có 5+ thẻ bài! Hãy bấm nút "Thẻ" ở trên để đổi quân trước.'
-        : 'Click vào các hòn đảo của bạn để đặt quân tăng viện.';
+        : canPlace
+          ? 'Chọn số quân rồi bấm Đặt Quân, hoặc click vùng khác.'
+          : left > 0
+            ? 'Click vào một vùng của bạn để chọn nơi đặt quân.'
+            : 'Đã đặt hết quân. Sang pha tấn công.';
     nextBtn.textContent = 'Sang Pha Tấn Công ➔';
     nextBtn.disabled = gameState.reinforcementsLeft > 0;
   } else if (gameState.phase === 'ATTACK') {
@@ -893,11 +936,18 @@ function refreshUI() {
     const diceSel = document.getElementById('dice-selector');
     const atkInfo = document.getElementById('attack-selection-info');
 
+    const atkTargets = selectedTerritoryId
+      ? getTerritoryMeta(selectedTerritoryId).neighbors.filter((n) => gameState.territories[n].owner !== currIdx)
+      : [];
+    const fromT = selectedTerritoryId ? gameState.territories[selectedTerritoryId].troops : 0;
+    renderTargetChips('attack-targets', atkTargets, (id) => oddsBadge(fromT, gameState.territories[id].troops));
     if (!selectedTerritoryId) {
-      atkInfo.textContent = 'Chọn đảo của bạn (≥ 2 quân) để xuất quân.';
+      atkInfo.textContent = 'Chọn đảo của bạn (≥ 2 quân), hoặc click thẳng vào vùng địch để đánh.';
       diceSel.classList.add('hidden');
     } else if (!targetTerritoryId) {
-      atkInfo.textContent = `Từ ${getTerritoryMeta(selectedTerritoryId).name} ➔ Chọn đảo địch nối cầu!`;
+      atkInfo.textContent = atkTargets.length
+        ? `Từ ${getTerritoryMeta(selectedTerritoryId).name} (${fromT}) đánh vào:`
+        : `${getTerritoryMeta(selectedTerritoryId).name} không giáp vùng địch nào.`;
       diceSel.classList.add('hidden');
     } else {
       const fromTroops = gameState.territories[selectedTerritoryId].troops;
@@ -919,11 +969,17 @@ function refreshUI() {
     const sliderWrap = document.getElementById('fortify-slider-wrap');
     const fortInfo = document.getElementById('fortify-selection-info');
 
+    const fortTargets = selectedTerritoryId
+      ? [...getConnectedOwnedTerritories(gameState, selectedTerritoryId, currIdx)].filter((id) => id !== selectedTerritoryId)
+      : [];
+    renderTargetChips('fortify-targets', fortTargets, null);
     if (!selectedTerritoryId) {
       fortInfo.textContent = 'Chọn đảo nguồn (≥ 2 quân) hoặc kết thúc lượt.';
       sliderWrap.classList.add('hidden');
     } else if (!targetTerritoryId) {
-      fortInfo.textContent = `Từ ${getTerritoryMeta(selectedTerritoryId).name} ➔ Chọn đảo đích liên thông.`;
+      fortInfo.textContent = fortTargets.length
+        ? `Từ ${getTerritoryMeta(selectedTerritoryId).name} (${gameState.territories[selectedTerritoryId].troops}) điều quân tới:`
+        : `${getTerritoryMeta(selectedTerritoryId).name} không nối được tới vùng nào của bạn.`;
       sliderWrap.classList.add('hidden');
     } else {
       const maxMove = gameState.territories[selectedTerritoryId].troops - 1;
@@ -948,6 +1004,44 @@ function refreshUI() {
     document.getElementById('gameover-modal').classList.remove('hidden');
   }
 }
+
+// Pickable list of target territories in the action bar
+function renderTargetChips(elId, ids, extra) {
+  const el = document.getElementById(elId);
+  el.innerHTML = '';
+  el.classList.toggle('hidden', !ids.length);
+  ids
+    .slice()
+    .sort((a, b) => gameState.territories[a].troops - gameState.territories[b].troops)
+    .forEach((id) => {
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.className = `target-chip ${id === targetTerritoryId ? 'active' : ''}`;
+      b.innerHTML = `${getTerritoryMeta(id).name} <span class="chip-troops">${gameState.territories[id].troops}</span>${extra ? extra(id) : ''}`;
+      b.addEventListener('click', () => {
+        soundFX.playClick();
+        targetTerritoryId = id;
+        scene3d.focusOnTerritory(id);
+        refreshUI();
+      });
+      el.appendChild(b);
+    });
+}
+
+function setPlaceAmount(n) {
+  placeAmount = n;
+  refreshUI();
+}
+document.getElementById('place-range').addEventListener('input', (e) => setPlaceAmount(parseInt(e.target.value, 10)));
+document.getElementById('btn-place-minus').addEventListener('click', () => setPlaceAmount(Math.max(1, placeAmount - 1)));
+document.getElementById('btn-place-plus').addEventListener('click', () => setPlaceAmount(placeAmount + 1));
+document.getElementById('btn-place-all').addEventListener('click', () => setPlaceAmount(gameState.reinforcementsLeft));
+document.getElementById('btn-execute-place').addEventListener('click', () => {
+  if (!selectedTerritoryId || gameState.phase !== 'REINFORCE') return;
+  const amount = Math.min(placeAmount, gameState.reinforcementsLeft);
+  if (amount < 1) return;
+  dispatchAction({ type: 'PLACE_TROOPS', territoryId: selectedTerritoryId, amount });
+});
 
 // ================== ACTION BUTTONS ==================
 document.querySelectorAll('.dice-btn').forEach((btn) => {
@@ -1173,11 +1267,8 @@ function renderOwnedIslandsAndLinks(currIdx, myTurn) {
     btn.addEventListener('click', () => {
       soundFX.playClick();
       scene3d.focusOnTerritory(t.id);
-      if (myTurn && gameState.phase === 'REINFORCE') {
-        const quick5 = document.getElementById('chk-place-5').checked;
-        const amount = quick5 ? Math.min(5, gameState.reinforcementsLeft) : 1;
-        selectedTerritoryId = t.id;
-        dispatchAction({ type: 'PLACE_TROOPS', territoryId: t.id, amount });
+      if (myTurn) {
+        onTerritoryClicked(t.id);
       } else {
         selectedTerritoryId = selectedTerritoryId === t.id ? null : t.id;
         targetTerritoryId = null;
@@ -1345,8 +1436,8 @@ document.getElementById('btn-cam-follow').addEventListener('click', (e) => {
   soundFX.playClick();
   battleFollowMode = !battleFollowMode;
   scene3d.setBattleFollowMode(battleFollowMode);
-  e.target.textContent = battleFollowMode ? '🎥 Theo Dõi' : '🧭 Tự Do';
-  e.target.style.borderColor = battleFollowMode ? '#fbbf24' : '';
+  e.currentTarget.innerHTML = battleFollowMode ? '🎥<span class="btn-label"> Theo Dõi</span>' : '🧭<span class="btn-label"> Tự Do</span>';
+  e.currentTarget.style.borderColor = battleFollowMode ? '#fbbf24' : '';
 });
 
 document.getElementById('btn-toggle-hud').addEventListener('click', (e) => {
@@ -1355,14 +1446,14 @@ document.getElementById('btn-toggle-hud').addEventListener('click', (e) => {
   document.querySelector('.players-panel').classList.toggle('hidden', sidePanelsHidden);
   document.querySelector('.log-panel').classList.toggle('hidden', sidePanelsHidden);
   document.getElementById('minimap-panel').classList.toggle('hidden', sidePanelsHidden);
-  e.target.style.borderColor = sidePanelsHidden ? '#fbbf24' : '';
+  e.currentTarget.style.borderColor = sidePanelsHidden ? '#fbbf24' : '';
 });
 
 document.getElementById('btn-toggle-names').addEventListener('click', (e) => {
   soundFX.playClick();
   showAllNames = !showAllNames;
   scene3d.setShowAllNames(showAllNames);
-  e.target.style.borderColor = showAllNames ? '#fbbf24' : '';
+  e.currentTarget.style.borderColor = showAllNames ? '#fbbf24' : '';
 });
 
 document.getElementById('btn-toggle-minimap').addEventListener('click', () => {
@@ -1370,6 +1461,8 @@ document.getElementById('btn-toggle-minimap').addEventListener('click', () => {
 });
 document.getElementById('btn-close-minimap').addEventListener('click', () => {
   document.getElementById('minimap-panel').classList.add('hidden');
+  document.getElementById('minimap-panel').classList.remove('expanded');
+  document.getElementById('btn-map-expand').textContent = '⛶';
 });
 
 document.getElementById('btn-bot-speed').addEventListener('click', (e) => {
@@ -1387,6 +1480,110 @@ document.getElementById('btn-bot-speed').addEventListener('click', (e) => {
   }
 });
 
+// 2D map view: zoom steps + pan center, applied through the SVG viewBox
+const MAP_ZOOMS = [1, 1.6, 2.5, 4];
+const mapView = { zi: 0, cx: 0, cz: 0, base: null, key: null };
+
+function applyMapView() {
+  const svg = document.getElementById('flat-map-svg');
+  if (!svg || !mapView.base) return;
+  const [bx, by, bw, bh] = mapView.base;
+  const z = MAP_ZOOMS[mapView.zi];
+  const w = bw / z, h = bh / z;
+  mapView.cx = Math.min(bx + bw - w / 2, Math.max(bx + w / 2, mapView.cx));
+  mapView.cz = Math.min(by + bh - h / 2, Math.max(by + h / 2, mapView.cz));
+  svg.setAttribute('viewBox', `${mapView.cx - w / 2} ${mapView.cz - h / 2} ${w} ${h}`);
+}
+
+// SVG units per screen pixel (viewBox is letterboxed with "meet")
+function mapUnitsPerPx() {
+  const svg = document.getElementById('flat-map-svg');
+  const [, , bw, bh] = mapView.base;
+  const z = MAP_ZOOMS[mapView.zi];
+  return Math.max(bw / z / svg.clientWidth, bh / z / svg.clientHeight);
+}
+
+function zoomMap(dir, px, py) {
+  if (!mapView.base) return;
+  const zi = Math.max(0, Math.min(MAP_ZOOMS.length - 1, mapView.zi + dir));
+  if (zi === mapView.zi) return;
+  const svg = document.getElementById('flat-map-svg');
+  if (px != null) {
+    // keep the point under the cursor in place
+    const u0 = mapUnitsPerPx();
+    const wx = mapView.cx + (px - svg.clientWidth / 2) * u0;
+    const wz = mapView.cz + (py - svg.clientHeight / 2) * u0;
+    mapView.zi = zi;
+    const u1 = mapUnitsPerPx();
+    mapView.cx = wx - (px - svg.clientWidth / 2) * u1;
+    mapView.cz = wz - (py - svg.clientHeight / 2) * u1;
+  } else {
+    mapView.zi = zi;
+  }
+  if (gameState) renderFlatMinimap(gameState.currentPlayerIndex);
+}
+
+(function setupMapControls() {
+  const svg = document.getElementById('flat-map-svg');
+  const panel = document.getElementById('minimap-panel');
+  let drag = null;
+  let suppressClick = false;
+  svg.addEventListener('wheel', (e) => {
+    e.preventDefault();
+    const r = svg.getBoundingClientRect();
+    zoomMap(e.deltaY < 0 ? 1 : -1, e.clientX - r.left, e.clientY - r.top);
+  }, { passive: false });
+  svg.addEventListener('pointerdown', (e) => {
+    if (e.button !== 0 || !mapView.base) return;
+    drag = { x: e.clientX, y: e.clientY, cx: mapView.cx, cz: mapView.cz, moved: false, id: e.pointerId };
+  });
+  svg.addEventListener('pointermove', (e) => {
+    if (!drag) return;
+    const dx = e.clientX - drag.x, dy = e.clientY - drag.y;
+    if (!drag.moved && Math.hypot(dx, dy) < 5) return;
+    if (!drag.moved) {
+      drag.moved = true;
+      svg.setPointerCapture(drag.id);
+      svg.classList.add('dragging');
+    }
+    const u = mapUnitsPerPx();
+    mapView.cx = drag.cx - dx * u;
+    mapView.cz = drag.cz - dy * u;
+    applyMapView();
+  });
+  const endDrag = () => {
+    if (drag?.moved) suppressClick = true;
+    drag = null;
+    svg.classList.remove('dragging');
+  };
+  svg.addEventListener('pointerup', endDrag);
+  svg.addEventListener('pointercancel', endDrag);
+  // a drag must not count as a click on the territory under the pointer
+  svg.addEventListener('click', (e) => {
+    if (suppressClick) {
+      suppressClick = false;
+      e.stopPropagation();
+    }
+  }, true);
+  document.getElementById('btn-map-zoom-in').addEventListener('click', () => zoomMap(1));
+  document.getElementById('btn-map-zoom-out').addEventListener('click', () => zoomMap(-1));
+  const setExpanded = (on) => {
+    panel.classList.toggle('expanded', on);
+    panel.classList.remove('hidden');
+    document.getElementById('btn-map-expand').textContent = on ? '🗗' : '⛶';
+    document.getElementById('btn-map-expand').title = on ? 'Thu bản đồ 2D về góc' : 'Mở bản đồ 2D cỡ lớn và chơi trên đó';
+    if (gameState) renderFlatMinimap(gameState.currentPlayerIndex);
+  };
+  document.getElementById('btn-map-expand').addEventListener('click', () => {
+    soundFX.playClick();
+    setExpanded(!panel.classList.contains('expanded'));
+  });
+  window.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape' && panel.classList.contains('expanded')) setExpanded(false);
+  });
+  window.addEventListener('resize', applyMapView);
+})();
+
 function renderFlatMinimap(currIdx) {
   const svg = document.getElementById('flat-map-svg');
   if (!svg || !gameState) return;
@@ -1401,7 +1598,7 @@ function renderFlatMinimap(currIdx) {
   const k = geo ? (geo.bounds[1] - geo.bounds[0]) / 100 : 1;
   if (geo) {
     const [x0, x1, z0, z1] = geo.bounds;
-    svg.setAttribute('viewBox', `${x0 - 2} ${z0 - 2} ${x1 - x0 + 4} ${z1 - z0 + 4}`);
+    mapView.base = [x0 - 2, z0 - 2, x1 - x0 + 4, z1 - z0 + 4];
     const ringPath = (flat) => {
       let d = '';
       for (let i = 0; i < flat.length; i += 2) d += `${i ? 'L' : 'M'}${flat[i]},${flat[i + 1]}`;
@@ -1429,8 +1626,21 @@ function renderFlatMinimap(currIdx) {
       svg.appendChild(path);
     }
   } else {
-    svg.setAttribute('viewBox', '-50 -42 100 86');
+    mapView.base = [-50, -42, 100, 86];
   }
+  if (mapView.key !== ACTIVE_MAP_ID) {
+    // new map: back to the full view
+    mapView.key = ACTIVE_MAP_ID;
+    mapView.zi = 0;
+    mapView.cx = mapView.base[0] + mapView.base[2] / 2;
+    mapView.cz = mapView.base[1] + mapView.base[3] / 2;
+  }
+  applyMapView();
+  const expanded = document.getElementById('minimap-panel').classList.contains('expanded');
+  // Marker size is set in screen pixels (r ≈ 2.7·ks), growing a little with zoom
+  const markerPx = (expanded ? 11 : 7.5) * Math.pow(MAP_ZOOMS[mapView.zi], 0.35);
+  const ks = svg.clientWidth ? (markerPx / 2.7) * mapUnitsPerPx() : k;
+  const showNames = expanded || mapView.zi >= 2;
 
   // 1. Vẽ nền 5 đại lục tự nhiên bất đối xứng (polygon + sông) trên bản đồ phẳng 2D
   for (const cont of geo ? [] : CONTINENTS) {
@@ -1471,22 +1681,22 @@ function renderFlatMinimap(currIdx) {
     line.setAttribute('y2', b.pos[2]);
     const kind = geo ? scene3d.geoLinkKinds?.get([aId, bId].sort().join('|')) ?? 'sea' : 'gate';
     line.setAttribute('stroke', kind === 'sea' ? '#f8fafc' : kind === 'land' ? '#a16207' : '#fbbf24');
-    line.setAttribute('stroke-width', String(1.4 * (geo ? 0.6 * k : 1)));
+    line.setAttribute('stroke-width', String(1.4 * (geo ? 0.6 * ks : 1)));
     if (kind === 'sea') {
       // Sea crossing: dotted wake + a tiny sail at the midpoint
       line.setAttribute('stroke-linecap', 'round');
-      line.setAttribute('stroke-dasharray', `0 ${1.6 * k}`);
+      line.setAttribute('stroke-dasharray', `0 ${1.6 * ks}`);
       svg.appendChild(line);
-      const mx = (a.pos[0] + b.pos[0]) / 2, mz = (a.pos[2] + b.pos[2]) / 2, s = 1.6 * k;
+      const mx = (a.pos[0] + b.pos[0]) / 2, mz = (a.pos[2] + b.pos[2]) / 2, s = 1.6 * ks;
       const sail = document.createElementNS(ns, 'path');
       sail.setAttribute('d', `M${mx - s},${mz + s * 0.35}L${mx + s},${mz + s * 0.35}L${mx + s * 0.6},${mz + s * 0.8}L${mx - s * 0.6},${mz + s * 0.8}Z M${mx - s * 0.1},${mz + s * 0.25}L${mx - s * 0.1},${mz - s * 1.1}L${mx + s * 0.8},${mz + s * 0.2}Z`);
       sail.setAttribute('fill', '#f8fafc');
       sail.setAttribute('stroke', '#1e3a5f');
-      sail.setAttribute('stroke-width', String(0.2 * k));
+      sail.setAttribute('stroke-width', String(0.2 * ks));
       svg.appendChild(sail);
       continue;
     }
-    line.setAttribute('stroke-dasharray', `${2 * k} ${1.2 * k}`);
+    line.setAttribute('stroke-dasharray', `${2 * ks} ${1.2 * ks}`);
     svg.appendChild(line);
   }
 
@@ -1506,7 +1716,7 @@ function renderFlatMinimap(currIdx) {
       line.setAttribute('x2', b.pos[0]);
       line.setAttribute('y2', b.pos[2]);
       line.setAttribute('stroke', arrowPair.kind === 'attack' ? '#ef4444' : '#38bdf8');
-      line.setAttribute('stroke-width', String(2.2 * k));
+      line.setAttribute('stroke-width', String(2.2 * ks));
       svg.appendChild(line);
     }
   }
@@ -1524,21 +1734,48 @@ function renderFlatMinimap(currIdx) {
       onTerritoryClicked(t.id);
     });
 
+    const isTarget = t.id === targetTerritoryId;
+    if (isTarget || lastHighlighted.has(t.id)) {
+      // ring marks where the selected troops can go
+      const ring = document.createElementNS(ns, 'circle');
+      ring.setAttribute('cx', t.pos[0]);
+      ring.setAttribute('cy', t.pos[2]);
+      ring.setAttribute('r', String(4.1 * ks));
+      ring.setAttribute('fill', 'none');
+      ring.setAttribute('stroke', gameState.phase === 'FORTIFY' ? '#38bdf8' : '#f87171');
+      ring.setAttribute('stroke-width', String((isTarget ? 1.1 : 0.6) * ks));
+      if (!isTarget) ring.setAttribute('stroke-dasharray', `${1.2 * ks} ${0.8 * ks}`);
+      g.appendChild(ring);
+    }
+
     const circle = document.createElementNS(ns, 'circle');
     circle.setAttribute('cx', t.pos[0]);
     circle.setAttribute('cy', t.pos[2]);
-    circle.setAttribute('r', String((isSelected ? 3.4 : 2.7) * k));
+    circle.setAttribute('r', String((isSelected ? 3.4 : 2.7) * ks));
     circle.setAttribute('fill', ownerColor);
     circle.setAttribute('stroke', isSelected ? '#fde047' : '#ffffff');
-    circle.setAttribute('stroke-width', String((isSelected ? 1.1 : 0.5) * k));
+    circle.setAttribute('stroke-width', String((isSelected ? 1.1 : 0.5) * ks));
     g.appendChild(circle);
+
+    if (showNames) {
+      const name = document.createElementNS(ns, 'text');
+      name.setAttribute('class', 'minimap-name');
+      name.setAttribute('x', t.pos[0]);
+      name.setAttribute('y', t.pos[2] + 5.4 * ks);
+      name.setAttribute('text-anchor', 'middle');
+      name.setAttribute('fill', '#f1f5f9');
+      name.setAttribute('font-size', String(2.1 * ks));
+      name.setAttribute('stroke-width', String(0.6 * ks));
+      name.textContent = t.name;
+      g.appendChild(name);
+    }
 
     const txt = document.createElementNS(ns, 'text');
     txt.setAttribute('x', t.pos[0]);
-    txt.setAttribute('y', t.pos[2] + 1.0 * k);
+    txt.setAttribute('y', t.pos[2] + 1.0 * ks);
     txt.setAttribute('text-anchor', 'middle');
     txt.setAttribute('fill', '#ffffff');
-    txt.setAttribute('font-size', String(2.8 * k));
+    txt.setAttribute('font-size', String(2.8 * ks));
     txt.setAttribute('font-weight', '800');
     txt.textContent = String(tState.troops);
     g.appendChild(txt);

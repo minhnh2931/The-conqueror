@@ -512,6 +512,26 @@ button {
 .top-center {
   font-weight: 700;
   font-size: 14px;
+  flex: 1 1 auto;
+  min-width: 0;
+  justify-content: center;
+}
+.top-left, .top-right { flex: none; }
+.top-bar .badge, .top-bar button { white-space: nowrap; }
+.top-center .color-dot { flex: none; }
+#active-player-text {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  min-width: 0;
+}
+/* Narrow windows: top-right buttons collapse to icons (titles keep the meaning) */
+@media (max-width: 1599px) {
+  .top-right .btn-label { display: none; }
+  .top-right .btn-sm { padding: 6px 9px; }
+}
+@media (max-width: 1100px) {
+  .hud-logo { display: none; }
 }
 
 .players-panel {
@@ -520,7 +540,8 @@ button {
   left: 12px;
   width: 248px;
   padding: 12px;
-  max-height: calc(100vh - 180px);
+  /* leaves room for the 2D map in the bottom-left corner */
+  max-height: calc(100vh - 78px - var(--minimap-h) - 22px);
   overflow-y: auto;
 }
 
@@ -528,10 +549,10 @@ button {
   position: fixed;
   top: 78px;
   right: 12px;
-  width: 270px;
+  width: 300px;
   padding: 12px;
-  max-height: calc(100vh - 440px);
-  min-height: 170px;
+  /* runs down to the clash banner slot so the two never overlap */
+  bottom: var(--clash-slot);
   display: flex;
   flex-direction: column;
 }
@@ -739,13 +760,51 @@ button {
 }
 
 /* 2D FLAT MINIMAP */
+#game-hud {
+  --minimap-h: 262px;
+  --clash-slot: 214px;
+}
+#game-hud:has(#minimap-panel.hidden) .players-panel {
+  max-height: calc(100vh - 100px);
+}
 .minimap-panel {
   position: fixed;
-  bottom: 112px;
-  right: 12px;
+  bottom: 12px;
+  left: 12px;
   width: 270px;
   padding: 8px 10px;
   z-index: 15;
+  display: flex;
+  flex-direction: column;
+}
+.minimap-tools { display: flex; gap: 4px; }
+.minimap-panel .map-tool {
+  min-width: 26px;
+  height: 24px;
+  padding: 0 6px;
+  font-size: 13px;
+  line-height: 1;
+}
+#flat-map-svg { touch-action: none; cursor: grab; }
+#flat-map-svg.dragging { cursor: grabbing; }
+/* Expanded 2D map: fills the screen under the top bar, still playable */
+.minimap-panel.expanded {
+  top: 78px;
+  right: 12px;
+  bottom: 12px;
+  width: auto;
+  z-index: 20;
+}
+.minimap-panel.expanded #flat-map-svg {
+  flex: 1;
+  height: auto;
+  min-height: 0;
+}
+.minimap-name {
+  pointer-events: none;
+  paint-order: stroke;
+  stroke: rgba(8, 22, 42, 0.9);
+  font-weight: 700;
 }
 
 .minimap-header {
@@ -792,14 +851,15 @@ button {
   position: fixed;
   right: 12px;
   bottom: 12px;
-  transform: scale(0.75);
+  /* 420px card scaled to the 300px right column */
+  transform: scale(0.714);
   transform-origin: bottom right;
   z-index: 40;
   pointer-events: none;
 }
 
 .clash-card {
-  min-width: 420px;
+  width: 420px;
   padding: 14px 20px;
   border-radius: 14px;
   background: linear-gradient(160deg, rgba(30, 14, 14, 0.94), rgba(15, 23, 42, 0.95));
@@ -889,8 +949,9 @@ button {
   bottom: 8px;
   left: 50%;
   transform: translateX(-50%);
-  width: min(680px, calc(100vw - 24px));
+  width: clamp(360px, calc(100vw - 660px), 680px);
   padding: 8px 14px;
+  z-index: 25;
   display: flex;
   flex-direction: column;
   gap: 5px;
@@ -1347,3 +1408,56 @@ button {
   font-size: 11px;
   text-shadow: none;
 }
+
+/* Phase panel: how many troops to place, and pickable target lists */
+.place-wrap {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.place-wrap .step-btn {
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  font-size: 16px;
+}
+#place-amount-val {
+  min-width: 22px;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+.target-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  max-height: 72px;
+  overflow-y: auto;
+  width: 100%;
+}
+.target-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 9px;
+  border-radius: 999px;
+  font-size: 12px;
+  color: #e2e8f0;
+  background: rgba(15, 23, 42, 0.7);
+  border: 1px solid rgba(148, 163, 184, 0.3);
+  cursor: pointer;
+}
+.target-chip:hover { border-color: #38bdf8; }
+.target-chip.active {
+  border-color: #fbbf24;
+  background: rgba(251, 191, 36, 0.16);
+}
+.target-chip:focus-visible { outline: 2px solid #fbbf24; outline-offset: 2px; }
+.target-chip .chip-troops { font-weight: 800; color: #cbd5e1; }
+#minimap-title {
+  min-width: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.minimap-header { gap: 6px; }
