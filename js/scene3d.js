@@ -1920,8 +1920,19 @@ export class IslandScene3D {
     this.renderer.domElement.style.cursor = hitId ? 'pointer' : 'grab';
   }
 
+  // Stop drawing the 3D world while the full-screen 2D map covers it
+  setPaused(on) {
+    this.paused = !!on;
+    this.renderer.domElement.style.visibility = on ? 'hidden' : '';
+    if (this.labelsLayer) this.labelsLayer.style.visibility = on ? 'hidden' : '';
+  }
+
   _animate() {
     requestAnimationFrame(() => this._animate());
+    if (this.paused) {
+      this.clock.getDelta(); // drop the paused time so nothing jumps on resume
+      return;
+    }
     const dt = Math.min(this.clock.getDelta(), 0.05);
     const elapsed = this.clock.elapsedTime;
 

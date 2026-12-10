@@ -1406,6 +1406,7 @@ document.getElementById('btn-sound').addEventListener('click', (e) => {
 });
 
 function returnToLobby() {
+  setMapExpanded(false);
   clearTimeout(botTimer);
   clearInterval(turnTimerInterval);
   net.disconnect();
@@ -1457,12 +1458,13 @@ document.getElementById('btn-toggle-names').addEventListener('click', (e) => {
 });
 
 document.getElementById('btn-toggle-minimap').addEventListener('click', () => {
-  document.getElementById('minimap-panel').classList.toggle('hidden');
+  const panel = document.getElementById('minimap-panel');
+  if (!panel.classList.contains('hidden')) setMapExpanded(false);
+  panel.classList.toggle('hidden');
 });
 document.getElementById('btn-close-minimap').addEventListener('click', () => {
+  setMapExpanded(false);
   document.getElementById('minimap-panel').classList.add('hidden');
-  document.getElementById('minimap-panel').classList.remove('expanded');
-  document.getElementById('btn-map-expand').textContent = '⛶';
 });
 
 document.getElementById('btn-bot-speed').addEventListener('click', (e) => {
@@ -1567,22 +1569,51 @@ function zoomMap(dir, px, py) {
   }, true);
   document.getElementById('btn-map-zoom-in').addEventListener('click', () => zoomMap(1));
   document.getElementById('btn-map-zoom-out').addEventListener('click', () => zoomMap(-1));
-  const setExpanded = (on) => {
-    panel.classList.toggle('expanded', on);
-    panel.classList.remove('hidden');
-    document.getElementById('btn-map-expand').textContent = on ? '🗗' : '⛶';
-    document.getElementById('btn-map-expand').title = on ? 'Thu bản đồ 2D về góc' : 'Mở bản đồ 2D cỡ lớn và chơi trên đó';
-    if (gameState) renderFlatMinimap(gameState.currentPlayerIndex);
-  };
   document.getElementById('btn-map-expand').addEventListener('click', () => {
     soundFX.playClick();
-    setExpanded(!panel.classList.contains('expanded'));
+    setMapExpanded(!panel.classList.contains('expanded'));
   });
   window.addEventListener('keydown', (e) => {
-    if (e.key === 'Escape' && panel.classList.contains('expanded')) setExpanded(false);
+    if (e.key === 'Escape' && panel.classList.contains('expanded')) setMapExpanded(false);
   });
+  // the big map stops above the action bar, whose height changes with the phase
+  const hud = document.getElementById('game-hud');
+  const bar = document.querySelector('.action-bar');
+  new ResizeObserver(() => hud.style.setProperty('--action-h', `${bar.offsetHeight}px`)).observe(bar);
   window.addEventListener('resize', applyMapView);
 })();
+
+// Only one map runs at a time: the big 2D map pauses the 3D scene
+function setMapExpanded(on) {
+  const panel = document.getElementById('minimap-panel');
+  if (on) panel.classList.remove('hidden');
+  if (panel.classList.contains('expanded') === on) return;
+  panel.classList.toggle('expanded', on);
+  scene3d.setPaused(on);
+  const btn = document.getElementById('btn-map-expand');
+  btn.textContent = on ? '🗗' : '⛶';
+  btn.title = on ? 'Thu bản đồ 2D về góc' : 'Mở bản đồ 2D cỡ lớn và chơi trên đó';
+  if (gameState) renderFlatMinimap(gameState.currentPlayerIndex);
+}
+
+// Land area of each territory in map units², for sizing the 2D markers
+const areaCache = new Map();
+function territoryArea(mapId, geo, id) {
+  const key = `${mapId}|${id}`;
+  if (!areaCache.has(key)) {
+    const ring = (f) => {
+      let a = 0;
+      for (let i = 0; i < f.length; i += 2) {
+        const j = (i + 2) % f.length;
+        a += f[i] * f[j + 1] - f[j] * f[i + 1];
+      }
+      return Math.abs(a) / 2;
+    };
+    const g = geo.territories[id];
+    areaCache.set(key, g ? g.shapes.reduce((a, sh) => a + ring(sh.outer) - sh.holes.reduce((h, r) => h + ring(r), 0), 0) : 0);
+  }
+  return areaCache.get(key);
+}
 
 function renderFlatMinimap(currIdx) {
   const svg = document.getElementById('flat-map-svg');
@@ -1734,34 +1765,46 @@ function renderFlatMinimap(currIdx) {
       onTerritoryClicked(t.id);
     });
 
+    // node scale: big countries get big numbers, tiny ones a small dot
+    let kn = ks;
+    if (geo && svg.clientWidth) {
+      const upp = mapUnitsPerPx();
+      const areaPx = territoryArea(ACTIVE_MAP_ID, geo, t.id) / (upp * upp);
+      const lo = expanded ? 8 : 5, hi = expanded ? 13 : 10;
+      const rPx = Math.max(lo, Math.min(hi, 0.4 * Math.sqrt(areaPx)));
+      kn = (rPx / 2.7) * upp;
+    }
+    const tip = document.createElementNS(ns, 'title');
+    tip.textContent = `${t.name}: ${tState.troops} quân`;
+    g.appendChild(tip);
     const isTarget = t.id === targetTerritoryId;
     if (isTarget || lastHighlighted.has(t.id)) {
       // ring marks where the selected troops can go
       const ring = document.createElementNS(ns, 'circle');
       ring.setAttribute('cx', t.pos[0]);
       ring.setAttribute('cy', t.pos[2]);
-      ring.setAttribute('r', String(4.1 * ks));
+      ring.setAttribute('r', String(4.1 * kn));
       ring.setAttribute('fill', 'none');
       ring.setAttribute('stroke', gameState.phase === 'FORTIFY' ? '#38bdf8' : '#f87171');
-      ring.setAttribute('stroke-width', String((isTarget ? 1.1 : 0.6) * ks));
-      if (!isTarget) ring.setAttribute('stroke-dasharray', `${1.2 * ks} ${0.8 * ks}`);
+      ring.setAttribute('stroke-width', String((isTarget ? 1.1 : 0.6) * kn));
+      if (!isTarget) ring.setAttribute('stroke-dasharray', `${1.2 * kn} ${0.8 * kn}`);
       g.appendChild(ring);
     }
 
     const circle = document.createElementNS(ns, 'circle');
     circle.setAttribute('cx', t.pos[0]);
     circle.setAttribute('cy', t.pos[2]);
-    circle.setAttribute('r', String((isSelected ? 3.4 : 2.7) * ks));
+    circle.setAttribute('r', String((isSelected ? 3.4 : 2.7) * kn));
     circle.setAttribute('fill', ownerColor);
     circle.setAttribute('stroke', isSelected ? '#fde047' : '#ffffff');
-    circle.setAttribute('stroke-width', String((isSelected ? 1.1 : 0.5) * ks));
+    circle.setAttribute('stroke-width', String((isSelected ? 1.1 : 0.5) * kn));
     g.appendChild(circle);
 
     if (showNames) {
       const name = document.createElementNS(ns, 'text');
       name.setAttribute('class', 'minimap-name');
       name.setAttribute('x', t.pos[0]);
-      name.setAttribute('y', t.pos[2] + 5.4 * ks);
+      name.setAttribute('y', t.pos[2] + 2.7 * kn + 2.2 * ks);
       name.setAttribute('text-anchor', 'middle');
       name.setAttribute('fill', '#f1f5f9');
       name.setAttribute('font-size', String(2.1 * ks));
@@ -1772,10 +1815,10 @@ function renderFlatMinimap(currIdx) {
 
     const txt = document.createElementNS(ns, 'text');
     txt.setAttribute('x', t.pos[0]);
-    txt.setAttribute('y', t.pos[2] + 1.0 * ks);
+    txt.setAttribute('y', t.pos[2] + 1.0 * kn);
     txt.setAttribute('text-anchor', 'middle');
     txt.setAttribute('fill', '#ffffff');
-    txt.setAttribute('font-size', String(2.8 * ks));
+    txt.setAttribute('font-size', String(2.8 * kn));
     txt.setAttribute('font-weight', '800');
     txt.textContent = String(tState.troops);
     g.appendChild(txt);
