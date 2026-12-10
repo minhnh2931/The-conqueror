@@ -1598,7 +1598,7 @@ function setMapExpanded(on) {
 
 // Land area of each territory in map units², for sizing the 2D markers
 const areaCache = new Map();
-function territoryArea(mapId, geo, id) {
+function territoryArea(mapId, shapes, id) {
   const key = `${mapId}|${id}`;
   if (!areaCache.has(key)) {
     const ring = (f) => {
@@ -1609,10 +1609,49 @@ function territoryArea(mapId, geo, id) {
       }
       return Math.abs(a) / 2;
     };
-    const g = geo.territories[id];
+    const g = shapes[id];
     areaCache.set(key, g ? g.shapes.reduce((a, sh) => a + ring(sh.outer) - sh.holes.reduce((h, r) => h + ring(r), 0), 0) : 0);
   }
   return areaCache.get(key);
+}
+
+// Maps without real borders (Quần Đảo Bay): split each continent outline into
+// one cell per territory, nearest-island style (hull clipped by bisectors)
+const cellCache = new Map();
+function continentCells() {
+  if (cellCache.has(ACTIVE_MAP_ID)) return cellCache.get(ACTIVE_MAP_ID);
+  // keep the side of the a–b bisector that holds a
+  const clip = (poly, a, b) => {
+    const mx = (a[0] + b[0]) / 2, mz = (a[1] + b[1]) / 2, dx = b[0] - a[0], dz = b[1] - a[1];
+    const side = (p) => (p[0] - mx) * dx + (p[1] - mz) * dz;
+    const out = [];
+    poly.forEach((p, i) => {
+      const q = poly[(i + 1) % poly.length];
+      const sp = side(p), sq = side(q);
+      if (sp <= 0) out.push(p);
+      if ((sp < 0) !== (sq < 0) && sp !== sq) {
+        const t = sp / (sp - sq);
+        out.push([p[0] + (q[0] - p[0]) * t, p[1] + (q[1] - p[1]) * t]);
+      }
+    });
+    return out;
+  };
+  const cells = {};
+  for (const t of TERRITORIES) {
+    const cont = CONTINENTS.find((c) => c.id === t.continent);
+    const me = [t.pos[0], t.pos[2]];
+    let poly = cont?.hull ? cont.hull.map((p) => [...p]) : [];
+    for (const o of TERRITORIES) {
+      if (o !== t && o.continent === t.continent && poly.length) poly = clip(poly, me, [o.pos[0], o.pos[2]]);
+    }
+    if (poly.length < 3) {
+      // island outside its continent outline: small octagon around it
+      poly = Array.from({ length: 8 }, (_, i) => [me[0] + 3 * Math.cos(i * Math.PI / 4), me[1] + 3 * Math.sin(i * Math.PI / 4)]);
+    }
+    cells[t.id] = { shapes: [{ outer: poly.flat(), holes: [] }] };
+  }
+  cellCache.set(ACTIVE_MAP_ID, cells);
+  return cells;
 }
 
 function renderFlatMinimap(currIdx) {
@@ -1629,15 +1668,16 @@ function renderFlatMinimap(currIdx) {
   const k = geo ? (geo.bounds[1] - geo.bounds[0]) / 100 : 1;
   const expanded = document.getElementById('minimap-panel').classList.contains('expanded');
   // Small corner map: just each player's colour per territory, no number markers
-  const compact = geo && !expanded;
+  const compact = !expanded;
+  const shapes = geo ? geo.territories : continentCells();
+  const ringPath = (flat) => {
+    let d = '';
+    for (let i = 0; i < flat.length; i += 2) d += `${i ? 'L' : 'M'}${flat[i]},${flat[i + 1]}`;
+    return d + 'Z';
+  };
   if (geo) {
     const [x0, x1, z0, z1] = geo.bounds;
     mapView.base = [x0 - 2, z0 - 2, x1 - x0 + 4, z1 - z0 + 4];
-    const ringPath = (flat) => {
-      let d = '';
-      for (let i = 0; i < flat.length; i += 2) d += `${i ? 'L' : 'M'}${flat[i]},${flat[i + 1]}`;
-      return d + 'Z';
-    };
     for (const s of geo.neutral) {
       const path = document.createElementNS(ns, 'path');
       path.setAttribute('d', ringPath(s.outer) + s.holes.map(ringPath).join(''));
@@ -1645,10 +1685,14 @@ function renderFlatMinimap(currIdx) {
       path.setAttribute('fill-opacity', '0.25');
       svg.appendChild(path);
     }
+  } else {
+    mapView.base = [-50, -42, 100, 86];
+  }
+  {
     const contColor = new Map(CONTINENTS.map((c) => [c.id, c.color]));
     const marked = [];
     for (const t of TERRITORIES) {
-      const g = geo.territories[t.id];
+      const g = shapes[t.id];
       if (!g) continue;
       const path = document.createElementNS(ns, 'path');
       path.setAttribute('d', g.shapes.map((s) => ringPath(s.outer) + s.holes.map(ringPath).join('')).join(''));
@@ -1682,8 +1726,6 @@ function renderFlatMinimap(currIdx) {
       svg.appendChild(path);
     }
     marked.forEach((p) => svg.appendChild(p));
-  } else {
-    mapView.base = [-50, -42, 100, 86];
   }
   if (mapView.key !== ACTIVE_MAP_ID) {
     // new map: back to the full view
@@ -1700,15 +1742,6 @@ function renderFlatMinimap(currIdx) {
 
   // 1. Vẽ nền 5 đại lục tự nhiên bất đối xứng (polygon + sông) trên bản đồ phẳng 2D
   for (const cont of geo ? [] : CONTINENTS) {
-    const poly = document.createElementNS(ns, 'polygon');
-    poly.setAttribute('points', cont.hull.map(([x, z]) => `${x},${z}`).join(' '));
-    poly.setAttribute('fill', cont.color);
-    poly.setAttribute('fill-opacity', '0.2');
-    poly.setAttribute('stroke', cont.color);
-    poly.setAttribute('stroke-opacity', '0.55');
-    poly.setAttribute('stroke-width', '0.7');
-    svg.appendChild(poly);
-
     if (cont.river && cont.river.length >= 2) {
       const rLine = document.createElementNS(ns, 'polyline');
       rLine.setAttribute('points', cont.river.map(([x, z]) => `${x},${z}`).join(' '));
@@ -1792,9 +1825,9 @@ function renderFlatMinimap(currIdx) {
 
     // node scale: big countries get big numbers, tiny ones a small dot
     let kn = ks;
-    if (geo && svg.clientWidth) {
+    if (svg.clientWidth) {
       const upp = mapUnitsPerPx();
-      const areaPx = territoryArea(ACTIVE_MAP_ID, geo, t.id) / (upp * upp);
+      const areaPx = territoryArea(ACTIVE_MAP_ID, shapes, t.id) / (upp * upp);
       const lo = expanded ? 8 : 5, hi = expanded ? 13 : 10;
       const rPx = Math.max(lo, Math.min(hi, 0.4 * Math.sqrt(areaPx)));
       kn = (rPx / 2.7) * upp;
