@@ -1627,6 +1627,9 @@ function renderFlatMinimap(currIdx) {
   const geo = MAPS[ACTIVE_MAP_ID]?.geo;
   // Map địa lý thật lớn hơn khung 100 đơn vị gốc → phóng chấm/chữ theo tỉ lệ
   const k = geo ? (geo.bounds[1] - geo.bounds[0]) / 100 : 1;
+  const expanded = document.getElementById('minimap-panel').classList.contains('expanded');
+  // Small corner map: just each player's colour per territory, no number markers
+  const compact = geo && !expanded;
   if (geo) {
     const [x0, x1, z0, z1] = geo.bounds;
     mapView.base = [x0 - 2, z0 - 2, x1 - x0 + 4, z1 - z0 + 4];
@@ -1643,19 +1646,42 @@ function renderFlatMinimap(currIdx) {
       svg.appendChild(path);
     }
     const contColor = new Map(CONTINENTS.map((c) => [c.id, c.color]));
+    const marked = [];
     for (const t of TERRITORIES) {
       const g = geo.territories[t.id];
       if (!g) continue;
       const path = document.createElementNS(ns, 'path');
       path.setAttribute('d', g.shapes.map((s) => ringPath(s.outer) + s.holes.map(ringPath).join('')).join(''));
+      path.setAttribute('fill-rule', 'evenodd');
+      if (compact) {
+        const tState = gameState.territories[t.id];
+        const mark = t.id === selectedTerritoryId || t.id === targetTerritoryId
+          ? '#fde047'
+          : lastHighlighted.has(t.id) ? (gameState.phase === 'FORTIFY' ? '#38bdf8' : '#f87171') : null;
+        path.setAttribute('class', 'minimap-node');
+        path.setAttribute('fill', PLAYER_COLORS[gameState.players[tState.owner].colorIndex].hex);
+        path.setAttribute('fill-opacity', '0.9');
+        path.setAttribute('stroke', mark || '#0b1626');
+        path.setAttribute('stroke-width', String((mark ? 0.9 : 0.3) * k));
+        const tip = document.createElementNS(ns, 'title');
+        tip.textContent = `${t.name}: ${tState.troops} quân`;
+        path.appendChild(tip);
+        path.addEventListener('click', () => {
+          scene3d.focusOnTerritory(t.id);
+          onTerritoryClicked(t.id);
+        });
+        if (mark) marked.push(path); // drawn last so the outline stays on top
+        else svg.appendChild(path);
+        continue;
+      }
       path.setAttribute('fill', contColor.get(t.continent));
       path.setAttribute('fill-opacity', '0.35');
       path.setAttribute('stroke', contColor.get(t.continent));
       path.setAttribute('stroke-opacity', '0.8');
       path.setAttribute('stroke-width', String(0.35 * k));
-      path.setAttribute('fill-rule', 'evenodd');
       svg.appendChild(path);
     }
+    marked.forEach((p) => svg.appendChild(p));
   } else {
     mapView.base = [-50, -42, 100, 86];
   }
@@ -1667,7 +1693,6 @@ function renderFlatMinimap(currIdx) {
     mapView.cz = mapView.base[1] + mapView.base[3] / 2;
   }
   applyMapView();
-  const expanded = document.getElementById('minimap-panel').classList.contains('expanded');
   // Marker size is set in screen pixels (r ≈ 2.7·ks), growing a little with zoom
   const markerPx = (expanded ? 11 : 7.5) * Math.pow(MAP_ZOOMS[mapView.zi], 0.35);
   const ks = svg.clientWidth ? (markerPx / 2.7) * mapUnitsPerPx() : k;
@@ -1753,7 +1778,7 @@ function renderFlatMinimap(currIdx) {
   }
 
   // 4. Vẽ 30 điểm vùng đất (click được trực tiếp trên bản đồ 2D!)
-  for (const t of TERRITORIES) {
+  for (const t of compact ? [] : TERRITORIES) {
     const tState = gameState.territories[t.id];
     const ownerColor = PLAYER_COLORS[gameState.players[tState.owner].colorIndex].hex;
     const isSelected = t.id === selectedTerritoryId;
