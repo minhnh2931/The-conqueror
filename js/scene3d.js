@@ -411,15 +411,29 @@ export class IslandScene3D {
     this.scene.add(this.spotlightHalo);
   }
 
+  // Tall phone screens see less of the board sideways: back the camera off further
+  _aspectFit() {
+    const a = this.camera.aspect || 1.6;
+    return a < 1.55 ? THREE.MathUtils.clamp((1.55 / a) ** 0.85, 1, 2.8) : 1;
+  }
+
+  _fitMaxDistance() {
+    const f = this._aspectFit();
+    this.controls.maxDistance = (this.geoMode ? this.overviewDist * 1.35 : 135) * f;
+    this.camera.far = (this.geoMode ? this.boardSpan * 3 : 340) * f;
+    this.camera.updateProjectionMatrix();
+  }
+
   resetCameraOverview() {
+    const f = this._aspectFit();
     if (this.geoMode) {
-      const L = this.overviewDist;
+      const L = this.overviewDist * f;
       this.desiredTarget = new THREE.Vector3(0, 1, L * 0.06);
       this.desiredCamPos = new THREE.Vector3(0, L * 0.8, L * 0.62);
       return;
     }
     this.desiredTarget = new THREE.Vector3(0, 1, 2);
-    this.desiredCamPos = new THREE.Vector3(0, 68, 66);
+    this.desiredCamPos = new THREE.Vector3(0, 68 * f, 66 * f);
   }
 
   setBattleFollowMode(enabled) {
@@ -776,9 +790,7 @@ export class IslandScene3D {
     this.seaMesh.scale.set(seaSize, 1, seaSize);
     for (const c of this.clouds) c.visible = !geo;
     this.scene.fog.density = geo ? 0.0014 : 0.0038;
-    this.controls.maxDistance = geo ? this.overviewDist * 1.35 : 135;
-    this.camera.far = geo ? span * 3 : 340;
-    this.camera.updateProjectionMatrix();
+    this._fitMaxDistance();
     if (this.sun) {
       const d = geo ? span * 0.6 : 52;
       const sc = this.sun.shadow.camera;
@@ -1922,6 +1934,7 @@ export class IslandScene3D {
       this.camera.aspect = w / h;
       this.camera.updateProjectionMatrix();
       this.renderer.setSize(w, h);
+      this._fitMaxDistance();
     });
   }
 

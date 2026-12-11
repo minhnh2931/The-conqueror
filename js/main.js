@@ -928,9 +928,9 @@ function refreshUI() {
       currPlayer.cards.length >= 5
         ? 'Bạn có 5+ thẻ bài! Hãy bấm nút "Thẻ" ở trên để đổi quân trước.'
         : canPlace
-          ? 'Chọn số quân rồi bấm Đặt Quân, hoặc click vùng khác.'
+          ? 'Chọn số quân rồi bấm Đặt Quân, hoặc chọn vùng khác.'
           : left > 0
-            ? 'Click vào một vùng của bạn để chọn nơi đặt quân.'
+            ? `${isMobile() ? 'Chạm' : 'Bấm'} vào một vùng của bạn để đặt quân.`
             : 'Đã đặt hết quân. Sang pha tấn công.';
     nextBtn.textContent = 'Sang Pha Tấn Công ➔';
     nextBtn.disabled = gameState.reinforcementsLeft > 0;
@@ -945,7 +945,7 @@ function refreshUI() {
     const fromT = selectedTerritoryId ? gameState.territories[selectedTerritoryId].troops : 0;
     renderTargetChips('attack-targets', atkTargets, (id) => oddsBadge(fromT, gameState.territories[id].troops));
     if (!selectedTerritoryId) {
-      atkInfo.textContent = 'Chọn đảo của bạn (≥ 2 quân), hoặc click thẳng vào vùng địch để đánh.';
+      atkInfo.textContent = `Chọn đảo của bạn (≥ 2 quân), hoặc ${isMobile() ? 'chạm' : 'bấm'} thẳng vào vùng địch để đánh.`;
       diceSel.classList.add('hidden');
     } else if (!targetTerritoryId) {
       atkInfo.textContent = atkTargets.length
@@ -1462,9 +1462,61 @@ document.getElementById('btn-toggle-names').addEventListener('click', (e) => {
 
 document.getElementById('btn-toggle-minimap').addEventListener('click', () => {
   const panel = document.getElementById('minimap-panel');
+  // phones have no corner minimap: the button opens/closes the full 2D map
+  if (isMobile()) {
+    const open = !panel.classList.contains('expanded');
+    if (open) closeMobileSheets();
+    setMapExpanded(open);
+    return;
+  }
   if (!panel.classList.contains('hidden')) setMapExpanded(false);
   panel.classList.toggle('hidden');
 });
+
+// ---- Phone layout ----
+const mobileQuery = window.matchMedia('(max-width: 820px), (max-height: 520px)');
+function isMobile() { return mobileQuery.matches; }
+function applyMobileLayout() {
+  document.body.classList.toggle('is-mobile', isMobile());
+  if (!isMobile()) closeMobileSheets();
+}
+mobileQuery.addEventListener('change', applyMobileLayout);
+applyMobileLayout();
+
+// 👥 / 📜 open the side panels as sheets, one at a time
+function closeMobileSheets() {
+  document.querySelectorAll('.m-open').forEach((p) => p.classList.remove('m-open'));
+  document.querySelectorAll('#btn-m-players, #btn-m-log').forEach((b) => (b.style.borderColor = ''));
+}
+function toggleMobileSheet(panelId, btn) {
+  const panel = document.getElementById(panelId);
+  const open = !panel.classList.contains('m-open');
+  closeMobileSheets();
+  if (!open) return;
+  setMapExpanded(false);
+  panel.classList.remove('hidden', 'collapsed');
+  panel.classList.add('m-open');
+  btn.style.borderColor = '#fbbf24';
+}
+document.getElementById('btn-m-players').addEventListener('click', (e) => {
+  soundFX.playClick();
+  toggleMobileSheet('players-panel', e.currentTarget);
+});
+document.getElementById('btn-m-log').addEventListener('click', (e) => {
+  soundFX.playClick();
+  toggleMobileSheet('log-panel', e.currentTarget);
+});
+// on phones the panel's own ‹ › button closes the sheet
+document.querySelectorAll('.panel-collapse-btn').forEach((btn) => btn.addEventListener('click', (e) => {
+  if (!isMobile()) return;
+  e.stopImmediatePropagation();
+  closeMobileSheets();
+}, true));
+
+// the sheets and the big map sit between the top bar and the action bar
+new ResizeObserver(() => {
+  document.getElementById('game-hud').style.setProperty('--top-h', `${document.querySelector('.top-bar').getBoundingClientRect().bottom}px`);
+}).observe(document.querySelector('.top-bar'));
 document.getElementById('btn-close-minimap').addEventListener('click', () => {
   setMapExpanded(false);
   document.getElementById('minimap-panel').classList.add('hidden');
@@ -1538,11 +1590,43 @@ function zoomMap(dir, px, py) {
     const r = svg.getBoundingClientRect();
     zoomMap(e.deltaY < 0 ? 1 : -1, e.clientX - r.left, e.clientY - r.top);
   }, { passive: false });
+  // two fingers pinch through the zoom steps
+  const touches = new Map();
+  let pinch = null;
+  const spread = () => {
+    const [a, b] = [...touches.values()];
+    return { d: Math.hypot(a.x - b.x, a.y - b.y), x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 };
+  };
   svg.addEventListener('pointerdown', (e) => {
-    if (e.button !== 0 || !mapView.base) return;
+    if (e.pointerType === 'touch') {
+      touches.set(e.pointerId, { x: e.clientX, y: e.clientY });
+      if (touches.size === 2) {
+        pinch = spread().d;
+        drag = null;
+        suppressClick = true;
+        return;
+      }
+    }
+    if (e.button !== 0 || !mapView.base || pinch) return;
     drag = { x: e.clientX, y: e.clientY, cx: mapView.cx, cz: mapView.cz, moved: false, id: e.pointerId };
   });
+  const dropTouch = (e) => {
+    touches.delete(e.pointerId);
+    if (touches.size < 2) pinch = null;
+  };
+  svg.addEventListener('pointerup', dropTouch);
+  svg.addEventListener('pointercancel', dropTouch);
   svg.addEventListener('pointermove', (e) => {
+    if (touches.has(e.pointerId)) touches.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    if (pinch && touches.size === 2) {
+      const s = spread();
+      const r = svg.getBoundingClientRect();
+      if (s.d / pinch > 1.3 || s.d / pinch < 0.77) {
+        zoomMap(s.d > pinch ? 1 : -1, s.x - r.left, s.y - r.top);
+        pinch = s.d;
+      }
+      return;
+    }
     if (!drag) return;
     const dx = e.clientX - drag.x, dy = e.clientY - drag.y;
     if (!drag.moved && Math.hypot(dx, dy) < 5) return;
@@ -1590,6 +1674,8 @@ function zoomMap(dir, px, py) {
 function setMapExpanded(on) {
   const panel = document.getElementById('minimap-panel');
   if (on) panel.classList.remove('hidden');
+  const btnMap = document.getElementById('btn-toggle-minimap');
+  if (btnMap) btnMap.style.borderColor = on && isMobile() ? '#fbbf24' : '';
   if (panel.classList.contains('expanded') === on) return;
   panel.classList.toggle('expanded', on);
   scene3d.setPaused(on);
