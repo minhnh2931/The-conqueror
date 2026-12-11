@@ -605,7 +605,8 @@ function handleGameEvent(event) {
     soundFX.playPlace();
     activeBotActionArrow = null;
     scene3d.showTroopGainPopup(event.territoryId, event.amount || 1);
-    scene3d.spotlightAction(event.territoryId, 0x4ade80, false);
+    scene3d.spotlightAction(event.territoryId, 0x4ade80, false, true, 1.9);
+    flashMapFx([event.territoryId], 'place', 1800);
   } else if (event.type === 'TURN_CHANGE') {
     soundFX.playTurn();
     selectedTerritoryId = null;
@@ -623,6 +624,7 @@ function handleGameEvent(event) {
     scene3d.showTroopGainPopup(event.toId, event.amount || 1);
     scene3d.spotlightAction(event.toId, 0x38bdf8, false, false);
     scene3d.framePair(event.fromId, event.toId);
+    flashMapFx([event.fromId, event.toId], 'fortify', 2200);
     showClashBanner({
       kind: 'fortify',
       leftTitle: getTerritoryMeta(event.fromId).name,
@@ -651,6 +653,7 @@ function handleGameEvent(event) {
       defTroopsBefore: event.conquered ? event.defLosses : (toT?.troops ?? 0) + event.defLosses,
     }, curr.isBot && botSpeedMode === '2x' ? 1.8 : 1);
     battleBusyUntil = performance.now() + battleMs;
+    flashMapFx([event.fromId, event.toId], 'attack', Math.max(1600, battleMs + 400));
     scene3d.spotlightAction(event.toId, 0xf97316, false, false);
     scene3d.framePair(event.fromId, event.toId);
 
@@ -1596,6 +1599,14 @@ function setMapExpanded(on) {
   if (gameState) renderFlatMinimap(gameState.currentPlayerIndex);
 }
 
+// Recent action per territory on the 2D map (fight / reinforcement / march), shown as a glow
+const mapFx = new Map();
+function flashMapFx(ids, kind, ms) {
+  const until = performance.now() + ms;
+  ids.forEach((id) => mapFx.set(id, { kind, until }));
+  setTimeout(() => gameState && renderFlatMinimap(gameState.currentPlayerIndex), ms + 30);
+}
+
 // Land area of each territory in map units², for sizing the 2D markers
 const areaCache = new Map();
 function territoryArea(mapId, shapes, id) {
@@ -1689,43 +1700,41 @@ function renderFlatMinimap(currIdx) {
     mapView.base = [-50, -42, 100, 86];
   }
   {
+    // Every map: each territory filled with its owner's colour. Selection, targets and the
+    // current fight / reinforcement are outlined and drawn last so they sit on top.
     const contColor = new Map(CONTINENTS.map((c) => [c.id, c.color]));
-    const marked = [];
+    const now = performance.now();
+    const top = [];
     for (const t of TERRITORIES) {
       const g = shapes[t.id];
       if (!g) continue;
+      const tState = gameState.territories[t.id];
+      const fx = mapFx.get(t.id);
+      const fxKind = fx && fx.until > now ? fx.kind : null;
+      const mark = t.id === selectedTerritoryId || t.id === targetTerritoryId
+        ? '#fde047'
+        : lastHighlighted.has(t.id) ? (gameState.phase === 'FORTIFY' ? '#38bdf8' : '#f87171') : null;
       const path = document.createElementNS(ns, 'path');
-      path.setAttribute('d', g.shapes.map((s) => ringPath(s.outer) + s.holes.map(ringPath).join('')).join(''));
+      path.setAttribute('d', g.shapes.map((sh) => ringPath(sh.outer) + sh.holes.map(ringPath).join('')).join(''));
       path.setAttribute('fill-rule', 'evenodd');
-      if (compact) {
-        const tState = gameState.territories[t.id];
-        const mark = t.id === selectedTerritoryId || t.id === targetTerritoryId
-          ? '#fde047'
-          : lastHighlighted.has(t.id) ? (gameState.phase === 'FORTIFY' ? '#38bdf8' : '#f87171') : null;
-        path.setAttribute('class', 'minimap-node');
-        path.setAttribute('fill', PLAYER_COLORS[gameState.players[tState.owner].colorIndex].hex);
-        path.setAttribute('fill-opacity', '0.9');
-        path.setAttribute('stroke', mark || '#0b1626');
-        path.setAttribute('stroke-width', String((mark ? 0.9 : 0.3) * k));
-        const tip = document.createElementNS(ns, 'title');
-        tip.textContent = `${t.name}: ${tState.troops} quân`;
-        path.appendChild(tip);
-        path.addEventListener('click', () => {
-          scene3d.focusOnTerritory(t.id);
-          onTerritoryClicked(t.id);
-        });
-        if (mark) marked.push(path); // drawn last so the outline stays on top
-        else svg.appendChild(path);
-        continue;
-      }
-      path.setAttribute('fill', contColor.get(t.continent));
-      path.setAttribute('fill-opacity', '0.35');
-      path.setAttribute('stroke', contColor.get(t.continent));
-      path.setAttribute('stroke-opacity', '0.8');
-      path.setAttribute('stroke-width', String(0.35 * k));
-      svg.appendChild(path);
+      path.setAttribute('class', `minimap-node${fxKind ? ` fx-${fxKind}` : ''}`);
+      path.setAttribute('fill', PLAYER_COLORS[gameState.players[tState.owner].colorIndex].hex);
+      path.setAttribute('fill-opacity', compact ? '0.9' : '0.78');
+      path.setAttribute('stroke', mark || (compact ? '#0b1626' : contColor.get(t.continent)));
+      path.setAttribute('stroke-width', mark ? '2.4' : compact ? '0.6' : '1.4');
+      path.setAttribute('vector-effect', 'non-scaling-stroke');
+      path.setAttribute('stroke-linejoin', 'round');
+      const tip = document.createElementNS(ns, 'title');
+      tip.textContent = `${t.name}: ${tState.troops} quân`;
+      path.appendChild(tip);
+      path.addEventListener('click', () => {
+        scene3d.focusOnTerritory(t.id);
+        onTerritoryClicked(t.id);
+      });
+      if (mark || fxKind) top.push(path);
+      else svg.appendChild(path);
     }
-    marked.forEach((p) => svg.appendChild(p));
+    top.forEach((p) => svg.appendChild(p));
   }
   if (mapView.key !== ACTIVE_MAP_ID) {
     // new map: back to the full view
@@ -1804,84 +1813,52 @@ function renderFlatMinimap(currIdx) {
       line.setAttribute('y1', a.pos[2]);
       line.setAttribute('x2', b.pos[0]);
       line.setAttribute('y2', b.pos[2]);
-      line.setAttribute('stroke', arrowPair.kind === 'attack' ? '#ef4444' : '#38bdf8');
-      line.setAttribute('stroke-width', String(2.2 * ks));
+      const col = arrowPair.kind === 'attack' ? '#ef4444' : '#38bdf8';
+      line.setAttribute('stroke', col);
+      line.setAttribute('stroke-width', expanded ? '4' : '2.5');
+      line.setAttribute('vector-effect', 'non-scaling-stroke');
+      line.setAttribute('stroke-linecap', 'round');
+      line.setAttribute('class', 'map-arrow');
       svg.appendChild(line);
+      // arrow head at the target
+      const dx = b.pos[0] - a.pos[0], dz = b.pos[2] - a.pos[2], L = Math.hypot(dx, dz) || 1;
+      const ux = dx / L, uz = dz / L, hs = (expanded ? 14 : 8) * (svg.clientWidth ? mapUnitsPerPx() : 0.3);
+      const head = document.createElementNS(ns, 'path');
+      head.setAttribute('d', `M${b.pos[0]},${b.pos[2]}L${b.pos[0] - ux * hs - uz * hs * 0.55},${b.pos[2] - uz * hs + ux * hs * 0.55}L${b.pos[0] - ux * hs + uz * hs * 0.55},${b.pos[2] - uz * hs - ux * hs * 0.55}Z`);
+      head.setAttribute('fill', col);
+      head.setAttribute('class', 'map-arrow');
+      svg.appendChild(head);
     }
   }
 
-  // 4. Vẽ 30 điểm vùng đất (click được trực tiếp trên bản đồ 2D!)
+  // 4. Big map: troop count written inside each territory, sized by its land area
+  const upp = svg.clientWidth ? mapUnitsPerPx() : 0.3;
   for (const t of compact ? [] : TERRITORIES) {
     const tState = gameState.territories[t.id];
-    const ownerColor = PLAYER_COLORS[gameState.players[tState.owner].colorIndex].hex;
-    const isSelected = t.id === selectedTerritoryId;
-
-    const g = document.createElementNS(ns, 'g');
-    g.setAttribute('class', 'minimap-node');
-    g.addEventListener('click', () => {
-      scene3d.focusOnTerritory(t.id);
-      onTerritoryClicked(t.id);
-    });
-
-    // node scale: big countries get big numbers, tiny ones a small dot
-    let kn = ks;
-    if (svg.clientWidth) {
-      const upp = mapUnitsPerPx();
-      const areaPx = territoryArea(ACTIVE_MAP_ID, shapes, t.id) / (upp * upp);
-      const lo = expanded ? 8 : 5, hi = expanded ? 13 : 10;
-      const rPx = Math.max(lo, Math.min(hi, 0.4 * Math.sqrt(areaPx)));
-      kn = (rPx / 2.7) * upp;
-    }
-    const tip = document.createElementNS(ns, 'title');
-    tip.textContent = `${t.name}: ${tState.troops} quân`;
-    g.appendChild(tip);
-    const isTarget = t.id === targetTerritoryId;
-    if (isTarget || lastHighlighted.has(t.id)) {
-      // ring marks where the selected troops can go
-      const ring = document.createElementNS(ns, 'circle');
-      ring.setAttribute('cx', t.pos[0]);
-      ring.setAttribute('cy', t.pos[2]);
-      ring.setAttribute('r', String(4.1 * kn));
-      ring.setAttribute('fill', 'none');
-      ring.setAttribute('stroke', gameState.phase === 'FORTIFY' ? '#38bdf8' : '#f87171');
-      ring.setAttribute('stroke-width', String((isTarget ? 1.1 : 0.6) * kn));
-      if (!isTarget) ring.setAttribute('stroke-dasharray', `${1.2 * kn} ${0.8 * kn}`);
-      g.appendChild(ring);
-    }
-
-    const circle = document.createElementNS(ns, 'circle');
-    circle.setAttribute('cx', t.pos[0]);
-    circle.setAttribute('cy', t.pos[2]);
-    circle.setAttribute('r', String((isSelected ? 3.4 : 2.7) * kn));
-    circle.setAttribute('fill', ownerColor);
-    circle.setAttribute('stroke', isSelected ? '#fde047' : '#ffffff');
-    circle.setAttribute('stroke-width', String((isSelected ? 1.1 : 0.5) * kn));
-    g.appendChild(circle);
-
-    if (showNames) {
+    const areaPx = territoryArea(ACTIVE_MAP_ID, shapes, t.id) / (upp * upp);
+    const fPx = Math.max(9, Math.min(20, 0.3 * Math.sqrt(areaPx)));
+    const txt = document.createElementNS(ns, 'text');
+    txt.setAttribute('class', 'map-troops');
+    txt.setAttribute('x', t.pos[0]);
+    txt.setAttribute('y', t.pos[2] + fPx * 0.36 * upp);
+    txt.setAttribute('text-anchor', 'middle');
+    txt.setAttribute('fill', t.id === selectedTerritoryId ? '#fde047' : '#ffffff');
+    txt.setAttribute('font-size', String(fPx * upp));
+    txt.setAttribute('stroke-width', String(fPx * 0.24 * upp));
+    txt.textContent = String(tState.troops);
+    svg.appendChild(txt);
+    if (showNames && (mapView.zi >= 2 || fPx >= 13)) {
       const name = document.createElementNS(ns, 'text');
       name.setAttribute('class', 'minimap-name');
       name.setAttribute('x', t.pos[0]);
-      name.setAttribute('y', t.pos[2] + 2.7 * kn + 2.2 * ks);
+      name.setAttribute('y', t.pos[2] + (fPx * 0.36 + 10) * upp);
       name.setAttribute('text-anchor', 'middle');
-      name.setAttribute('fill', '#f1f5f9');
-      name.setAttribute('font-size', String(2.1 * ks));
-      name.setAttribute('stroke-width', String(0.6 * ks));
+      name.setAttribute('fill', '#e2e8f0');
+      name.setAttribute('font-size', String(8.5 * upp));
+      name.setAttribute('stroke-width', String(2.2 * upp));
       name.textContent = t.name;
-      g.appendChild(name);
+      svg.appendChild(name);
     }
-
-    const txt = document.createElementNS(ns, 'text');
-    txt.setAttribute('x', t.pos[0]);
-    txt.setAttribute('y', t.pos[2] + 1.0 * kn);
-    txt.setAttribute('text-anchor', 'middle');
-    txt.setAttribute('fill', '#ffffff');
-    txt.setAttribute('font-size', String(2.8 * kn));
-    txt.setAttribute('font-weight', '800');
-    txt.textContent = String(tState.troops);
-    g.appendChild(txt);
-
-    svg.appendChild(g);
   }
 }
 

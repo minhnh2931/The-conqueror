@@ -308,6 +308,7 @@ export class IslandScene3D {
     this.marchingSquads = [];
     this.shieldWaves = [];
     this.clashTimers = new Map(); // id -> remaining seconds
+    this.clashTotal = new Map(); // id -> full clash length, for the rise/fall easing
     this.modelTemplates = {};
     this.hd2dTextures = {}; // unitKey -> { front, right, back, left }
     this.hd2dSprites = []; // [{ sprite, unitKey, facingYaw }]
@@ -430,9 +431,12 @@ export class IslandScene3D {
   }
 
   // Spotlight hành động người chơi / Bot: chiếu cột sáng + tự động lia & zoom nhẹ nếu đang bật Chế Độ Theo Dõi
-  spotlightAction(territoryId, colorHex = 0xfef08a, zoomCloser = false, moveCamera = true) {
+  spotlightAction(territoryId, colorHex = 0xfef08a, zoomCloser = false, moveCamera = true, size = 1) {
     const item = this.islandMeshes.get(territoryId);
     if (!item) return;
+    // big geo boards are watched from further away: widen the beam with the board
+    this.spotlightScale = size * this._viewScale();
+    this.spotlightBeam.scale.set(this.spotlightScale, 1 + (size - 1) * 0.4, this.spotlightScale);
 
     this.spotlightBeam.position.set(item.centroid.x, item.baseY + 13.5, item.centroid.z);
     this.spotlightBeam.material.color.setHex(colorHex);
@@ -454,6 +458,11 @@ export class IslandScene3D {
         this.desiredCamPos = null;
       }
     }
+  }
+
+  // 1 on the sky map, up to 2.4 on the large real-world boards
+  _viewScale() {
+    return this.overviewDist ? THREE.MathUtils.clamp(this.overviewDist / 70, 1, 2.4) : 1;
   }
 
   // Follow-mode framing for a two-territory action (attack / fortify): aim at the midpoint and
@@ -1592,10 +1601,19 @@ export class IslandScene3D {
   triggerFieryClash(fromId, toId, atkColorHex = 0xef4444, defColorHex = 0x3b82f6, outcome = null, speed = 1) {
     this.clashTimers.set(fromId, 1.1);
     this.clashTimers.set(toId, 1.1);
+    this.clashTotal.set(fromId, 1.1);
+    this.clashTotal.set(toId, 1.1);
     this.spawnAttackEffect(fromId, toId, 0xf97316);
 
     if (outcome && this.battle && this.animUnits?.isReady()) {
-      return this.battle.start(fromId, toId, atkColorHex, defColorHex, outcome, speed);
+      const ms = this.battle.start(fromId, toId, atkColorHex, defColorHex, outcome, speed);
+      // keep both territories raised until the fight is over
+      const secs = Math.max(1.1, ms / 1000 + 0.4);
+      this.clashTimers.set(fromId, secs);
+      this.clashTimers.set(toId, secs);
+      this.clashTotal.set(fromId, secs);
+      this.clashTotal.set(toId, secs);
+      return ms;
     }
 
     const fromItem = this.islandMeshes.get(fromId);
@@ -1984,8 +2002,8 @@ export class IslandScene3D {
         const fade = Math.min(1, this.spotlightTimer / 0.6);
         this.spotlightBeam.material.opacity = 0.24 * fade;
         this.spotlightHalo.material.opacity = 0.85 * fade;
-        const pulse = 1 + Math.sin(elapsed * 8) * 0.08;
-        this.spotlightHalo.scale.set(pulse, pulse, 1);
+        const pulse = (1 + Math.sin(elapsed * 8) * 0.08) * (this.spotlightScale || 1);
+        this.spotlightHalo.scale.set(pulse, 1, pulse);
       }
     }
     this.controls.update();
@@ -2030,14 +2048,18 @@ export class IslandScene3D {
           item.topMesh.material.emissive.setHex(item.baseEmissive ?? 0x000000);
         } else {
           this.clashTimers.set(id, nextT);
-          clashLift = 0.75 + Math.sin(elapsed * 22) * 0.12;
+          // rise fast, hover high above its neighbours, settle back at the end
+          const total = this.clashTotal.get(id) || 1.1;
+          const ease = Math.min(1, (total - nextT) / 0.35, nextT / 0.45);
+          const e = ease * ease * (3 - 2 * ease);
+          clashLift = (1.8 * this._viewScale()) * e + Math.sin(elapsed * 6) * 0.06 * e;
           item.topMesh.material.emissive.setHex(0x9a3412);
         }
       }
 
       if (this.geoMode) {
         // Bàn cờ liền: không nhấc vùng lên (sông, núi, đường nằm trên mặt đất chung) — chỉ sáng màu
-        item.group.position.y = item.baseY;
+        item.group.position.y = item.baseY + clashLift;
         if (clashLeft <= 0) {
           item.topMesh.material.emissive.setHex(isSelected ? 0x5a4a10 : focusGlow ?? (isHovered ? 0x2a2410 : isHighlighted ? 0x3a1a10 : item.baseEmissive ?? 0x000000));
         }

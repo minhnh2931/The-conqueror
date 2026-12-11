@@ -1468,3 +1468,49 @@ button {
 #game-hud:has(.minimap-panel.expanded) .clash-banner {
   transform: scale(0.5);
 }
+
+/* 2D map: troop counts sit inside the land, never catch clicks */
+#flat-map-svg .map-troops {
+  pointer-events: none;
+  font-weight: 800;
+  paint-order: stroke;
+  stroke: rgba(8, 22, 42, 0.85);
+  stroke-linejoin: round;
+}
+#flat-map-svg .map-arrow { pointer-events: none; }
+
+/* 2D map action highlights: fights lift off the map, reinforcements and marches glow */
+#flat-map-svg .fx-attack {
+  transform-box: fill-box;
+  transform-origin: center;
+  transform: translateY(-5%) scale(1.1);
+  stroke: #fb923c;
+  stroke-width: 3px;
+  filter: drop-shadow(0 0 5px #fb923c) drop-shadow(0 8px 6px rgba(0, 0, 0, 0.7));
+  animation: fxAttack 0.45s ease-in-out infinite alternate;
+}
+#flat-map-svg .fx-place {
+  stroke: #bbf7d0;
+  stroke-width: 3px;
+  animation: fxPlace 0.5s ease-in-out infinite alternate;
+}
+#flat-map-svg .fx-fortify {
+  stroke: #bae6fd;
+  stroke-width: 3px;
+  animation: fxFortify 0.5s ease-in-out infinite alternate;
+}
+@keyframes fxAttack {
+  from { fill-opacity: 0.95; }
+  to { fill-opacity: 0.6; }
+}
+@keyframes fxPlace {
+  from { filter: drop-shadow(0 0 3px #4ade80); }
+  to { filter: drop-shadow(0 0 10px #4ade80) drop-shadow(0 0 20px #22c55e); }
+}
+@keyframes fxFortify {
+  from { filter: drop-shadow(0 0 3px #38bdf8); }
+  to { filter: drop-shadow(0 0 10px #38bdf8) drop-shadow(0 0 20px #0ea5e9); }
+}
+@media (prefers-reduced-motion: reduce) {
+  #flat-map-svg .fx-attack, #flat-map-svg .fx-place, #flat-map-svg .fx-fortify { animation: none; }
+}
